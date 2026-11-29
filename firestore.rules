@@ -1,0 +1,47 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function roomPath(r) { return /databases/$(database)/documents/rooms/$(r); }
+    function signedIn() { return request.auth != null; }
+    function isAdmin(r) {
+      return signedIn() && exists(/databases/$(database)/documents/rooms/$(r)/admins/$(request.auth.uid));
+    }
+
+    match /rooms/{r} {
+      // 링크를 아는 사람은 누구나 볼 수 있음
+      allow read: if true;
+      // 만들 때: 같은 묶음 저장(batch)에서 관리자 등록까지 함께 되어야 함
+      allow create: if signedIn()
+        && existsAfter(/databases/$(database)/documents/rooms/$(r)/admins/$(request.auth.uid))
+        && request.resource.data.title is string && request.resource.data.title.size() <= 60;
+      // 제목·괜찮은 날·명단 수정은 관리자만
+      allow update, delete: if isAdmin(r);
+
+      // 관리자 비밀키: 아무도 읽을 수 없고, 방을 처음 만들 때만 생성 가능
+      match /secret/{t} {
+        allow read: if false;
+        allow create: if signedIn() && !exists(roomPath(r)) && t.size() >= 20;
+      }
+
+      // 관리자 등록: 비밀키(관리자 링크)를 아는 기기만
+      match /admins/{uid} {
+        allow get: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && request.resource.data.token is string
+          && existsAfter(/databases/$(database)/documents/rooms/$(r)/secret/$(request.resource.data.token));
+      }
+
+      // 직원 표시: 링크를 연 사람 누구나 (익명 로그인 필요)
+      match /marks/{m} {
+        allow read: if true;
+        allow create, update: if signedIn() && exists(roomPath(r))
+          && request.resource.data.name is string
+          && request.resource.data.no is list && request.resource.data.no.size() <= 31
+          && request.resource.data.ok is list && request.resource.data.ok.size() <= 31
+          && request.resource.data.memo is string && request.resource.data.memo.size() <= 80;
+        allow delete: if isAdmin(r);
+      }
+    }
+  }
+}

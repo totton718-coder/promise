@@ -47,6 +47,7 @@ button:disabled{opacity:.45;cursor:default}
 .day{position:relative;min-height:66px;border-radius:10px;background:#fff;border:1.5px solid var(--line);padding:4px 5px;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent;display:flex;flex-direction:column}
 .day .n{font-weight:700;font-size:14px}
 .day.sun .n{color:var(--sun)} .day.sat .n{color:var(--sat)}
+.day .hol{font-size:9.5px;line-height:1.2;color:var(--sun);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .day .code{font-size:11px;color:var(--sub);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .day .st{margin-top:auto;font-size:11px;font-weight:700}
 .day .cnt{font-size:10px;color:var(--sub)}
@@ -291,7 +292,66 @@ var Core = (function(){
 
   function keyOf(name){ return 'm_' + String(name).replace(/[\/.#$\[\]\s]/g,'_'); }
 
-  return {dayOf:dayOf, analyze:analyze, blocked:blocked, summarize:summarize, keyOf:keyOf, colName:colName, str:str};
+  /* ---- 공휴일 ----
+     FIXED_HOLI : 매년 같은 양력 날짜. FIXED_FROM 에 적힌 날은 그 해부터만 공휴일.
+     YEAR_HOLI  : 해마다 날짜가 바뀌는 것(설·추석·부처님오신날)과 대체공휴일·선거일.
+     표에 없는 연도는 설·추석을 알 수 없으므로 토·일 + 양력 고정일만 빨간 날로 봅니다. */
+  var FIXED_HOLI = {
+    '1-1':'신정', '3-1':'삼일절', '5-1':'근로자의 날', '5-5':'어린이날', '6-6':'현충일',
+    '7-17':'제헌절', '8-15':'광복절', '10-3':'개천절', '10-9':'한글날', '12-25':'성탄절'
+  };
+  var FIXED_FROM = { '5-1':2026, '7-17':2026 };   // 2026년부터 공휴일로 지정됨
+  var YEAR_HOLI = {
+    2026: { '2-16':'설날 연휴', '2-17':'설날', '2-18':'설날 연휴',
+            '3-2':'대체공휴일(삼일절)',
+            '5-24':'부처님오신날', '5-25':'대체공휴일(부처님오신날)',
+            '6-3':'지방선거',
+            '8-17':'대체공휴일(광복절)',
+            '9-24':'추석 연휴', '9-25':'추석', '9-26':'추석 연휴',
+            '10-5':'대체공휴일(개천절)' },
+    2027: { '2-6':'설날 연휴', '2-7':'설날', '2-8':'설날 연휴', '2-9':'대체공휴일(설날)',
+            '5-13':'부처님오신날',
+            '8-16':'대체공휴일(광복절)',
+            '9-14':'추석 연휴', '9-15':'추석', '9-16':'추석 연휴',
+            '10-4':'대체공휴일(개천절)', '10-11':'대체공휴일(한글날)',
+            '12-27':'대체공휴일(성탄절)' },
+    // 2027년 근로자의 날(5/1 토)·제헌절(7/17 토)의 대체공휴일 적용 여부는 아직 확정 전이라 넣지 않았습니다.
+    2028: { '1-26':'설날 연휴', '1-27':'설날', '1-28':'설날 연휴',
+            '4-12':'국회의원선거',
+            '5-2':'부처님오신날',
+            '10-2':'추석 연휴', '10-3':'추석·개천절', '10-4':'추석 연휴',
+            '10-5':'대체공휴일(추석)' }
+    // 2028년은 월력요항 확정 전 잠정값입니다(특히 부처님오신날 5/2).
+  };
+  var HOLI_YEARS = Object.keys(YEAR_HOLI).map(Number).sort();
+
+  function holiName(y, m, d){
+    var k = m + '-' + d;
+    var t = (YEAR_HOLI[y] || {})[k];
+    if (t) return t;
+    if (FIXED_HOLI[k] && y >= (FIXED_FROM[k] || 0)) return FIXED_HOLI[k];
+    return '';
+  }
+  function holiShort(y, m, d){
+    var n = holiName(y, m, d);
+    if (!n) return '';
+    if (n.indexOf('대체공휴일') === 0) return '대체휴일';
+    if (n === '설날 연휴' || n === '추석 연휴') return '연휴';
+    if (n === '부처님오신날') return '부처님';
+    if (n === '근로자의 날') return '근로자';
+    if (n === '국회의원선거' || n === '지방선거') return '선거';
+    if (n === '추석·개천절') return '추석';
+    return n;
+  }
+  function isHoli(y, m, d){ return !!holiName(y, m, d); }
+  function isRedDay(y, m, d){
+    var w = new Date(y, m-1, d).getDay();
+    return w === 0 || w === 6 || isHoli(y, m, d);
+  }
+  function hasHoliData(y){ return HOLI_YEARS.indexOf(Number(y)) >= 0; }
+
+  return {dayOf:dayOf, analyze:analyze, blocked:blocked, summarize:summarize, keyOf:keyOf, colName:colName, str:str,
+          holiName:holiName, holiShort:holiShort, isHoli:isHoli, isRedDay:isRedDay, hasHoliData:hasHoliData, HOLI_YEARS:HOLI_YEARS};
 })();
 if (typeof module !== 'undefined') module.exports = Core;
 </script>
@@ -300,8 +360,9 @@ if (typeof module !== 'undefined') module.exports = Core;
 /* ---------------- 공통 도우미 ---------------- */
 const $app = document.getElementById('app');
 const WD = ['일','월','화','수','목','금','토'];
-const FIXED_HOLI = ['1-1','3-1','5-5','6-6','8-15','10-3','10-9','12-25'];
-function isRedDay(y,m,d){ const w=new Date(y,m-1,d).getDay(); return w===0 || w===6 || FIXED_HOLI.includes(m+'-'+d); }
+const isRedDay = (y,m,d) => Core.isRedDay(y,m,d);
+const holiName = (y,m,d) => Core.holiName(y,m,d);
+const holiShort = (y,m,d) => Core.holiShort(y,m,d);
 function codeClass(c){ c=String(c||''); if(/당|야/.test(c)) return 'sc-dang'; if(/연|반|병|교|출/.test(c)) return 'sc-yeon'; if(/휴/.test(c)) return 'sc-hyu'; if(/비/.test(c)) return 'sc-bi'; return 'sc-geun'; }
 function h(tag, attrs, ...kids){
   const el = document.createElement(tag);
@@ -687,7 +748,7 @@ function renderHome(){
     const days = res.days.filter(d=>d<=dim);
     const red = d => okYM && isRedDay(st.year, st.month, d);
     const thead = h('thead',null,
-      h('tr',{class:'dn'}, h('th',{class:'nm',rowspan:2},'이름'), ...days.map(d=>h('th',{class:red(d)?'we':null}, d))),
+      h('tr',{class:'dn'}, h('th',{class:'nm',rowspan:2},'이름'), ...days.map(d=>h('th',{class:red(d)?'we':null, title:(okYM&&Core.holiName(st.year,st.month,d))||null}, d))),
       h('tr',{class:'wn'}, ...days.map(d=>h('th',{class:red(d)?'we':null}, okYM?WD[new Date(st.year,st.month-1,d).getDay()]:''))));
     const tbody = h('tbody',null, ...res.people.map(p=>h('tr',null,
       h('td',{class:'nm'}, p.name),
@@ -704,7 +765,7 @@ function renderHome(){
         h('span',null,h('b',{class:'sc-hyu'},'휴'),' 휴무'),
         h('span',null,h('b',{class:'sc-yeon'},'연차'),' 휴가'),
         h('span',null,h('span',{style:'display:inline-block;width:14px;height:12px;border-radius:4px;background:#e6f6ec;vertical-align:-1px'}),' 자동 "안 됨"'),
-        h('span',{style:'color:var(--sun)'},'빨간 날: 토·일·공휴일')));
+        h('span',{style:'color:var(--sun)'},'빨간 날: 토·일·공휴일(설·추석·대체공휴일 포함)')));
     return wrap;
   }
   function analysisView(){
@@ -903,8 +964,10 @@ function calendar(me, mark){
     const isGood = good.includes(d);
     const label = st==='no'?'안 됨':st==='auto'?'근무':st==='okov'?'가능':'';
     const s = sum[d-1];
-    const cell = h('div',{class:['day', isRedDay(r.year,r.month,d)?'sun':'', st, past?'past':'', isGood?'good':''].join(' ')},
+    const hn = holiName(r.year, r.month, d);
+    const cell = h('div',{class:['day', isRedDay(r.year,r.month,d)?'sun':'', st, past?'past':'', isGood?'good':''].join(' '), title:hn||null},
       h('div',{class:'n'},d),
+      hn?h('div',{class:'hol'}, holiShort(r.year, r.month, d)):null,
       code?h('div',{class:'code '+codeClass(code)},code):null,
       isGood?h('div',{class:'star'},'⭐'):null,
       h('div',{class:'st'},label),
@@ -953,6 +1016,7 @@ function resultView(){
   if (!ranked.length) c1.append(h('div',{class:'sub'},'남은 날짜가 없어요.'));
   c1.append(h('div',{class:'rec'}, ...ranked.map(x=>h('div',{class:'r'+(x.good?' star':'')},
     h('b',null, `${r.month}/${x.d}(${wdOf(x.d)})`, x.good?' ⭐':''),
+    holiName(r.year,r.month,x.d)?h('div',{class:'why',style:'color:var(--sun)'}, holiName(r.year,r.month,x.d)):null,
     h('div',null, x.avail===x.total?`모두 가능 (${x.total}명)`:`${x.avail}/${x.total}명 가능`),
     x.no.length?h('div',{class:'why'},'안 됨: ', x.no.map(n=>n.name).join(', ')):null))));
   out.push(c1);
@@ -967,11 +1031,14 @@ function resultView(){
     const wd = new Date(r.year, r.month-1, x.d).getDay();
     c3.append(h('div',{class:'it'+(x.good?' star':'')},
       h('div',{class:'row'}, h('b',{style:isRedDay(r.year,r.month,x.d)?'color:var(--sun)':null}, `${r.month}/${x.d}(${WD[wd]})`), x.good?h('span',null,'⭐'):null,
+        holiName(r.year,r.month,x.d)?h('span',{style:'color:var(--sun);font-size:12px'}, holiName(r.year,r.month,x.d)):null,
         h('div',{class:'grow'}), h('span',null, `${x.avail}/${x.total}명 가능`)),
       h('div',{class:'bar'}, h('span',{style:`width:${x.total?Math.round(x.avail/x.total*100):0}%`})),
       x.no.length?h('div',{class:'why'}, ...x.no.map((n,i)=>[i?', ':'', h('b',null,n.name), `(${n.why})`])):null));
   });
   if (!sum.length) c3.append(h('div',{class:'sub'},'이미 지난 달이에요.'));
+  if (!Core.hasHoliData(r.year)) c3.append(h('div',{class:'sub mt'},
+    `${r.year}년 설·추석·대체공휴일 자료는 아직 없어서 토·일과 양력 공휴일만 빨간 날로 표시해요.`));
   out.push(c3);
   if (ranked.length) out.push(h('button',{class:'pri big',onclick:()=>shareResult(ranked)},'결과 카톡으로 공유'));
   return out;
