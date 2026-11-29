@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>우리 부서 약속 잡기</title>
-<meta property="og:title" content="우리 부서 약속 잡기">
-<meta property="og:description" content="근무표 보고 안 되는 날만 눌러 주세요">
+<title>약속 잡기</title>
+<meta property="og:title" content="약속 잡기">
+<meta property="og:description" content="안 되는 날만 눌러 주세요">
 <meta property="og:type" content="website">
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <style>
@@ -99,6 +99,16 @@ table.pv td.blk span{display:inline-block;min-width:22px;padding:2px 0;border-ra
 details summary{cursor:pointer;color:var(--sub);font-size:13px;margin-top:12px}
 .err{color:var(--no);font-size:13px;margin-top:6px}
 .center{text-align:center}
+.pick{display:grid;gap:10px;margin-top:12px}
+.pick button{display:flex;gap:14px;align-items:center;text-align:left;background:#fff;color:var(--ink);border:1.5px solid var(--line);border-radius:14px;padding:16px;font-weight:500}
+.pick button:hover{border-color:var(--pri)}
+.pick .ic{font-size:30px;line-height:1}
+.pick b{display:block;font-size:17px;margin-bottom:2px}
+.months{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.months button{background:#fff;border:1px solid var(--line);color:var(--ink);padding:10px 4px;font-weight:600}
+.months button small{display:block;font-size:11px;color:var(--sub);font-weight:400}
+.months button.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.months button.on small{color:#dfe8ff}
 .mt{margin-top:10px}
 </style>
 </head>
@@ -484,18 +494,38 @@ function tableToText(d){
 function renderHome(){
   const now = new Date();
   const nx = new Date(now.getFullYear(), now.getMonth()+1, 1);
-  const st = { title:'부서 약속 날짜 정하기', wb:null, sheet:null, rows:null, res:null, opt:{}, year:nx.getFullYear(), month:nx.getMonth()+1, auto:new Set(), mode:'image', manual:'' };
+  const st = { kind:null, title:'부서 약속 날짜 정하기', wb:null, sheet:null, rows:null, res:null, opt:{}, year:nx.getFullYear(), month:nx.getMonth()+1, auto:new Set(), mode:'image', manual:'' };
 
+  function minePart(){
+    const mine = myRooms();
+    if (!mine.length) return null;
+    return h('div',{class:'card'}, h('h2',null,'내가 만든 약속'),
+      ...mine.map(x=>h('div',{class:'row',style:'padding:6px 0;border-bottom:1px solid var(--line)'},
+        h('div',{class:'grow'}, x.kind==='friends'?'👫 ':'🏢 ', x.title, ' ', h('span',{class:'sub'}, x.ym)),
+        h('button',{onclick:()=>location.href=BASE+'?r='+encodeURIComponent(x.id)},'열기'))));
+  }
   function view(){
     const kids = [];
-    kids.push(h('h1',null,'우리 부서 약속 잡기'));
-    kids.push(h('div',{class:'sub'},'근무표를 올리고 링크를 카톡방에 공유하면, 직원들이 안 되는 날만 눌러요.'));
-    if (S.store.demo) kids.push(h('div',{class:'banner'},'체험 모드예요. 지금은 이 브라우저에만 저장되어 다른 사람과 공유되지 않아요. 설치 안내서대로 Firebase 설정을 넣으면 실제로 공유됩니다.'));
-    const mine = myRooms();
-    if (mine.length) kids.push(h('div',{class:'card'}, h('h2',null,'내가 만든 약속'),
-      ...mine.map(x=>h('div',{class:'row',style:'padding:6px 0;border-bottom:1px solid var(--line)'},
-        h('div',{class:'grow'}, x.title, ' ', h('span',{class:'sub'}, x.ym)),
-        h('button',{onclick:()=>location.href=BASE+'?r='+encodeURIComponent(x.id)},'열기')))));
+    const demo = S.store.demo ? h('div',{class:'banner'},'체험 모드예요. 지금은 이 브라우저에만 저장되어 다른 사람과 공유되지 않아요. 설치 안내서대로 Firebase 설정을 넣으면 실제로 공유됩니다.') : null;
+    if (!st.kind){
+      kids.push(h('h1',null,'약속 잡기'));
+      kids.push(h('div',{class:'sub'},'링크를 카톡방에 공유하면, 각자 안 되는 날만 눌러요. 누가 언제 되는지 한눈에 보여요.'));
+      if (demo) kids.push(demo);
+      kids.push(h('div',{class:'card'}, h('h2',null,'누구랑 약속을 잡나요?'),
+        h('div',{class:'pick'},
+          h('button',{onclick:()=>{ st.kind='dept'; st.title='부서 약속 날짜 정하기'; st.mode='image'; view(); window.scrollTo(0,0); }},
+            h('span',{class:'ic'},'🏢'), h('span',null, h('b',null,'부서 (근무표)'), h('span',{class:'sub'},'근무표를 올리면 당직 같은 근무일이 자동으로 빠져요'))),
+          h('button',{onclick:()=>{ st.kind='friends'; st.title='친구들 약속'; st.mode='manual'; view(); window.scrollTo(0,0); }},
+            h('span',{class:'ic'},'👫'), h('span',null, h('b',null,'친구 모임'), h('span',{class:'sub'},'이름 적고 몇 월에 만날지만 고르면 끝'))))));
+      const m = minePart(); if (m) kids.push(m);
+      mount(...kids); return;
+    }
+    kids.push(h('div',{class:'top'},
+      h('div',null, h('h1',null, st.kind==='friends'?'👫 친구 모임 약속':'🏢 부서 약속'),
+        h('div',{class:'sub'}, st.kind==='friends'?'이름과 달만 정하면 공유 링크가 만들어져요.':'근무표를 올리고 링크를 카톡방에 공유하면, 직원들이 안 되는 날만 눌러요.')),
+      h('button',{class:'ghost',onclick:()=>{ st.kind=null; st.rows=null; st.res=null; view(); }},'← 처음으로')));
+    if (demo) kids.push(demo);
+    if (st.kind==='friends'){ kids.push(friendsCard()); const m=minePart(); if(m) kids.push(m); mount(...kids); return; }
 
     const c = h('div',{class:'card'});
     c.append(h('h2',null,'새 약속 만들기'));
@@ -623,6 +653,28 @@ function renderHome(){
     st.busy = false; view();
   }
 
+  function friendsCard(){
+    const c = h('div',{class:'card'});
+    c.append(h('h2',null,'새 약속 만들기'));
+    c.append(h('label',{class:'f'},'약속 이름'), h('input',{type:'text',value:st.title,maxlength:60,oninput:e=>st.title=e.target.value,placeholder:'예: 고등학교 친구들 송년회'}));
+    c.append(h('label',{class:'f'},'몇 월에 만날까요?'));
+    const t = new Date(), list=[];
+    for (let i=0;i<12;i++){ const d=new Date(t.getFullYear(), t.getMonth()+i, 1); list.push({y:d.getFullYear(), m:d.getMonth()+1}); }
+    c.append(h('div',{class:'months'}, ...list.map(x=>h('button',{class:(st.year===x.y&&st.month===x.m)?'on':'',onclick:()=>{ st.year=x.y; st.month=x.m; view(); }},
+      `${x.m}월`, h('small',null, (x.y===t.getFullYear()&&x.m===t.getMonth()+1)?'이번 달':`${x.y}년`)))));
+    const names = parseManual();
+    c.append(h('label',{class:'f'}, `함께할 사람 ${names.length?`(${names.length}명)`:''}`));
+    const ta = h('textarea',{placeholder:'줄마다 한 명, 또는 쉼표로 구분\n\n예) 민주, 지은, 현우, 소연',
+      oninput:e=>{ st.manual=e.target.value; btn.disabled=!canCreate(); cnt.textContent = parseManual().length?`${parseManual().length}명: ${parseManual().join(', ')}`:''; }});
+    ta.value = st.manual||'';
+    c.append(ta);
+    const cnt = h('div',{class:'sub mt'}, names.length?`${names.length}명: ${names.join(', ')}`:'');
+    c.append(cnt);
+    c.append(h('div',{class:'sub'},'본인 이름도 넣어 주세요. 사람은 만든 뒤에도 "관리" 탭에서 더하거나 뺄 수 있어요.'));
+    const btn = h('button',{class:'pri big mt',disabled:!canCreate(),onclick:create},'약속 만들고 공유 링크 받기');
+    c.append(btn);
+    return c;
+  }
   function ymInputs(){
     return h('div',{class:'row mt'},
       h('div',{class:'grow'}, h('label',{class:'f'},'연도'), h('input',{type:'number',value:st.year,oninput:e=>st.year=+e.target.value,onchange:()=>view()})),
@@ -726,7 +778,7 @@ function renderHome(){
   async function create(e){
     const btn = e.currentTarget; btn.disabled = true; btn.textContent = '만드는 중…';
     const people = st.mode!=='manual' ? st.res.people : parseManual().map(n=>({name:n, shifts:{}}));
-    const data = { title:(st.title||'부서 약속').trim().slice(0,60), year:st.year, month:st.month, people, autoBlock: st.mode!=='manual'?[...st.auto]:[], good:[], v:1 };
+    const data = { kind:st.kind||'dept', title:(st.title||(st.kind==='friends'?'친구들 약속':'부서 약속')).trim().slice(0,60), year:st.year, month:st.month, people, autoBlock: st.mode!=='manual'?[...st.auto]:[], good:[], v:1 };
     try{
       const token = rid(24);
       const id = await S.store.createRoom(data, token);
@@ -738,7 +790,7 @@ function renderHome(){
   view();
 }
 function myRooms(){ try{ return JSON.parse(ls('pp_mine')||'[]'); }catch(e){ return []; } }
-function rememberRoom(id, d){ const a=myRooms().filter(x=>x.id!==id); a.unshift({id, title:d.title, ym:`${d.year}.${d.month}`}); ls('pp_mine', JSON.stringify(a.slice(0,20))); }
+function rememberRoom(id, d){ const a=myRooms().filter(x=>x.id!==id); a.unshift({id, kind:d.kind||'dept', title:d.title, ym:`${d.year}.${d.month}`}); ls('pp_mine', JSON.stringify(a.slice(0,20))); }
 
 /* ================= 약속 화면 ================= */
 function todayFrom(room){
@@ -748,11 +800,12 @@ function todayFrom(room){
   if (cur > rm) return 99;
   return 1;
 }
+function isF(){ return S.room && S.room.kind==='friends'; }
 function staffUrl(){ return BASE + '?r=' + S.roomId; }
 function adminUrl(){ return BASE + '?r=' + S.roomId + '&k=' + (ls('pp_admin_'+S.roomId)||''); }
 function shareStaff(){
   const r=S.room;
-  shareLink(r.title, `[${r.title}] ${r.month}월 약속 날짜 정해요!\n근무표 보고 안 되는 날만 눌러 주세요 👇`, staffUrl());
+  shareLink(r.title, isF() ? `[${r.title}] ${r.month}월에 언제 만날까요?\n안 되는 날만 눌러 주세요 👇` : `[${r.title}] ${r.month}월 약속 날짜 정해요!\n근무표 보고 안 되는 날만 눌러 주세요 👇`, staffUrl());
 }
 async function copyAdmin(){ const ok=await copyText(adminUrl()); toast(ok?'관리자 링크를 복사했어요. 나만 보관하세요(카톡 "나와의 채팅" 추천).':'복사 실패'); }
 
@@ -760,15 +813,15 @@ function renderRoom(){
   const r = S.room, q = new URLSearchParams(location.search);
   const kids = [];
   kids.push(h('div',{class:'top'},
-    h('div',null, h('h1',null, r.title, ' ', S.admin?h('span',{class:'badge'},'관리자'):null), h('div',{class:'sub'}, `${r.year}년 ${r.month}월 · 직원 ${(r.people||[]).length}명`)),
+    h('div',null, h('h1',null, r.title, ' ', S.admin?h('span',{class:'badge'},'관리자'):null), h('div',{class:'sub'}, `${r.year}년 ${r.month}월 · ${isF()?'':'직원 '}${(r.people||[]).length}명`)),
     h('button',{class:'pri',onclick:shareStaff},'카톡 공유')));
   if (S.store.demo) kids.push(h('div',{class:'banner'},'체험 모드 — 이 브라우저에만 저장돼요.'));
   if (q.get('new') && S.admin){
     kids.push(h('div',{class:'card'},
       h('h2',null,'약속을 만들었어요 🎉'),
-      h('div',{class:'sub'},'"카톡 공유"를 눌러 부서 단톡방에 보내세요. 직원들은 링크를 열고 자기 이름을 고른 뒤 안 되는 날만 누르면 돼요.'),
+      h('div',{class:'sub'}, isF()?'"카톡 공유"를 눌러 친구들 단톡방에 보내세요. 친구들은 링크를 열고 자기 이름을 고른 뒤 안 되는 날만 누르면 돼요.':'"카톡 공유"를 눌러 부서 단톡방에 보내세요. 직원들은 링크를 열고 자기 이름을 고른 뒤 안 되는 날만 누르면 돼요.'),
       h('div',{class:'row mt'},
-        h('button',{class:'pri',onclick:shareStaff},'직원용 링크 카톡 공유'),
+        h('button',{class:'pri',onclick:shareStaff}, isF()?'공유 링크 카톡으로 보내기':'직원용 링크 카톡 공유'),
         h('button',{onclick:copyAdmin},'관리자 링크 복사')),
       h('div',{class:'sub mt'},'관리자 링크는 다른 기기(휴대폰 등)에서 관리자로 들어갈 때 써요. 단톡방에는 올리지 마세요.'),
       h('button',{class:'ghost',onclick:()=>{ q.delete('new'); history.replaceState(null,'',BASE+'?'+q.toString()); renderRoom(); }},'닫기')));
@@ -817,8 +870,8 @@ function markView(){
   card.append(h('div',{class:'mt'}, calendar(meNow, mark)));
   card.append(h('div',{class:'legend'},
     h('span',null,h('i',{style:'background:var(--no-soft);border-color:var(--no)'}),'안 됨'),
-    h('span',null,h('i',{style:'background:var(--auto-soft);border-color:#d3d7dc'}),'근무라 안 됨(자동)'),
-    h('span',null,h('i',{style:'background:var(--ok-soft);border-color:var(--ok)'}),'근무지만 가능'),
+    isF()?null:h('span',null,h('i',{style:'background:var(--auto-soft);border-color:#d3d7dc'}),'근무라 안 됨(자동)'),
+    isF()?null:h('span',null,h('i',{style:'background:var(--ok-soft);border-color:var(--ok)'}),'근무지만 가능'),
     h('span',null,h('i',{style:'background:#fff;border-color:var(--star)'}),'⭐ 관리자 추천일')));
   if (meNow){
     const memo = h('input',{type:'text',value:mark.memo||'',placeholder:'예: 금요일은 7시 이후 가능',maxlength:80});
@@ -943,14 +996,14 @@ function adminView(){
     c.append(h('label',{class:'f'},'자동 "안 됨" 처리할 근무 (눌러서 켜고 끄기)'));
     c.append(h('div',null,...Object.entries(codes).sort((a,b)=>b[1]-a[1]).map(([cd,n])=>h('span',{class:'chip'+(ab.has(cd)?' on':''),onclick:()=>{ ab.has(cd)?ab.delete(cd):ab.add(cd); S.store.updateRoom(S.roomId,{autoBlock:[...ab]}); }}, cd, h('small',null,n)))));
   }
-  c.append(h('label',{class:'f'},'직원 추가 (근무표에 없는 사람)'));
+  c.append(h('label',{class:'f'}, isF()?'사람 추가':'직원 추가 (근무표에 없는 사람)'));
   const nm = h('input',{type:'text',placeholder:'이름',maxlength:20});
   c.append(h('div',{class:'row'}, h('div',{class:'grow'},nm), h('button',{onclick:()=>{
     const n = nm.value.trim(); if(!n) return;
     if ((r.people||[]).some(p=>p.name===n)){ toast('이미 있는 이름이에요'); return; }
     S.store.updateRoom(S.roomId,{people:[...(r.people||[]), {name:n, shifts:{}}]}).then(()=>toast(n+'님을 추가했어요'));
   }},'추가')));
-  c.append(h('label',{class:'f'},'직원 빼기 (눌러서 제외)'));
+  c.append(h('label',{class:'f'}, isF()?'사람 빼기 (눌러서 제외)':'직원 빼기 (눌러서 제외)'));
   c.append(h('div',null,...(r.people||[]).map(p=>h('span',{class:'chip',onclick:()=>{
     if (!confirm(p.name+'님을 명단에서 뺄까요?')) return;
     S.store.updateRoom(S.roomId,{people:(r.people||[]).filter(x=>x.name!==p.name)});
@@ -958,7 +1011,7 @@ function adminView(){
   out.push(c);
   out.push(h('div',{class:'card'}, h('h2',null,'링크'),
     h('div',{class:'row'},
-      h('button',{class:'pri',onclick:shareStaff},'직원용 링크 공유'),
+      h('button',{class:'pri',onclick:shareStaff}, isF()?'공유 링크 보내기':'직원용 링크 공유'),
       h('button',{onclick:copyAdmin},'관리자 링크 복사')),
     h('div',{class:'sub mt'},'다음 달 약속은 홈에서 새로 만드세요.'),
     h('button',{class:'ghost',onclick:()=>location.href=BASE},'← 홈 / 새 약속 만들기')));
