@@ -13,7 +13,7 @@
   --bg:#f5f6f8; --card:#fff; --ink:#1d2430; --sub:#6b7480; --line:#e3e6ea;
   --pri:#2f6fed; --pri-soft:#e8f0fe; --no:#e5484d; --no-soft:#fde8e8;
   --auto:#9aa1ab; --auto-soft:#eef0f2; --ok:#1f9d55; --ok-soft:#e3f5ea;
-  --star:#f5a524; --star-soft:#fff4dc; --sun:#e5484d; --sat:#2f6fed;
+  --star:#f5a524; --star-soft:#fff4dc; --sun:#e5484d; --sat:#e5484d;
 }
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;font-size:15px;line-height:1.45;-webkit-text-size-adjust:100%}
@@ -73,8 +73,25 @@ button:disabled{opacity:.45;cursor:default}
 .it.star .bar>span{background:var(--star)}
 .why{font-size:12px;color:var(--sub)}
 .why b{color:var(--no);font-weight:600}
-table.pv{border-collapse:collapse;font-size:12px;width:100%}
-table.pv td,table.pv th{border:1px solid var(--line);padding:4px 6px;text-align:center;white-space:nowrap}
+/* 근무표 미리보기 */
+.pvwrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;-webkit-overflow-scrolling:touch}
+table.pv{border-collapse:separate;border-spacing:0;font-size:13px;min-width:100%}
+table.pv th,table.pv td{padding:0;width:30px;min-width:30px;height:30px;text-align:center;white-space:nowrap;border-right:1px solid #eef0f3;border-bottom:1px solid #eef0f3}
+table.pv thead th{background:#f3f5f8;font-weight:700;color:var(--ink)}
+table.pv thead tr.dn th{padding-top:6px;height:auto;font-size:13px}
+table.pv thead tr.wn th{padding-bottom:6px;height:auto;font-size:11px;font-weight:500;color:var(--sub);border-bottom:1.5px solid #d9dde3}
+table.pv .we{color:var(--sun)!important}
+table.pv thead th.we{background:#fdeeee}
+table.pv tbody td.we{background:#fff8f8}
+table.pv .nm{position:sticky;left:0;z-index:1;min-width:64px;width:64px;background:#fff;font-weight:700;text-align:left;padding:0 10px;border-right:1.5px solid #d9dde3}
+table.pv thead .nm{background:#f3f5f8;color:var(--sub);font-weight:600}
+table.pv tbody tr:last-child td{border-bottom:0}
+table.pv td.blk{position:relative}
+table.pv td.blk span{display:inline-block;min-width:22px;padding:2px 0;border-radius:6px;background:#e6f6ec}
+.sc-dang{color:#1f9d55;font-weight:700} .sc-bi{color:#2f6fed} .sc-hyu{color:#e5484d} .sc-yeon{color:#c2410c;font-weight:600} .sc-geun{color:var(--ink)}
+.pvlegend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--sub);margin-top:6px}
+.pvlegend b{font-weight:600}
+.day .code.sc-dang{color:#1f9d55} .day .code.sc-bi{color:#2f6fed} .day .code.sc-hyu{color:#e5484d} .day .code.sc-yeon{color:#c2410c} .day .code.sc-geun{color:var(--ink)}
 .scroll{overflow-x:auto}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1d2430;color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;z-index:99;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
 .toast.show{opacity:1}
@@ -273,6 +290,9 @@ if (typeof module !== 'undefined') module.exports = Core;
 /* ---------------- 공통 도우미 ---------------- */
 const $app = document.getElementById('app');
 const WD = ['일','월','화','수','목','금','토'];
+const FIXED_HOLI = ['1-1','3-1','5-5','6-6','8-15','10-3','10-9','12-25'];
+function isRedDay(y,m,d){ const w=new Date(y,m-1,d).getDay(); return w===0 || w===6 || FIXED_HOLI.includes(m+'-'+d); }
+function codeClass(c){ c=String(c||''); if(/당|야/.test(c)) return 'sc-dang'; if(/연|반|병|교|출/.test(c)) return 'sc-yeon'; if(/휴/.test(c)) return 'sc-hyu'; if(/비/.test(c)) return 'sc-bi'; return 'sc-geun'; }
 function h(tag, attrs, ...kids){
   const el = document.createElement(tag);
   if (attrs) for (const [k,v] of Object.entries(attrs)){
@@ -605,10 +625,36 @@ function renderHome(){
 
   function ymInputs(){
     return h('div',{class:'row mt'},
-      h('div',{class:'grow'}, h('label',{class:'f'},'연도'), h('input',{type:'number',value:st.year,oninput:e=>st.year=+e.target.value})),
-      h('div',{class:'grow'}, h('label',{class:'f'},'월'), h('input',{type:'number',min:1,max:12,value:st.month,oninput:e=>st.month=+e.target.value})));
+      h('div',{class:'grow'}, h('label',{class:'f'},'연도'), h('input',{type:'number',value:st.year,oninput:e=>st.year=+e.target.value,onchange:()=>view()})),
+      h('div',{class:'grow'}, h('label',{class:'f'},'월'), h('input',{type:'number',min:1,max:12,value:st.month,oninput:e=>st.month=+e.target.value,onchange:()=>view()})));
   }
 
+  function pvTable(res){
+    const okYM = st.year>=2000 && st.month>=1 && st.month<=12;
+    const dim = okYM ? new Date(st.year, st.month, 0).getDate() : 31;
+    const days = res.days.filter(d=>d<=dim);
+    const red = d => okYM && isRedDay(st.year, st.month, d);
+    const thead = h('thead',null,
+      h('tr',{class:'dn'}, h('th',{class:'nm',rowspan:2},'이름'), ...days.map(d=>h('th',{class:red(d)?'we':null}, d))),
+      h('tr',{class:'wn'}, ...days.map(d=>h('th',{class:red(d)?'we':null}, okYM?WD[new Date(st.year,st.month-1,d).getDay()]:''))));
+    const tbody = h('tbody',null, ...res.people.map(p=>h('tr',null,
+      h('td',{class:'nm'}, p.name),
+      ...days.map(d=>{
+        const c = p.shifts[d]||'';
+        const cls = [red(d)?'we':'', c && st.auto.has(c)?'blk':''].join(' ').trim() || null;
+        return h('td',{class:cls}, c?h('span',{class:codeClass(c)}, c):'');
+      }))));
+    const wrap = h('div',null,
+      h('div',{class:'pvwrap'}, h('table',{class:'pv'}, thead, tbody)),
+      h('div',{class:'pvlegend'},
+        h('span',null,h('b',{class:'sc-dang'},'당'),' 당직'),
+        h('span',null,h('b',{class:'sc-bi'},'비'),' 비번'),
+        h('span',null,h('b',{class:'sc-hyu'},'휴'),' 휴무'),
+        h('span',null,h('b',{class:'sc-yeon'},'연차'),' 휴가'),
+        h('span',null,h('span',{style:'display:inline-block;width:14px;height:12px;border-radius:4px;background:#e6f6ec;vertical-align:-1px'}),' 자동 "안 됨"'),
+        h('span',{style:'color:var(--sun)'},'빨간 날: 토·일·공휴일')));
+    return wrap;
+  }
   function analysisView(){
     const out=[], res=st.res;
     if (res.error) out.push(h('div',{class:'err'},res.error));
@@ -616,11 +662,8 @@ function renderHome(){
       out.push(h('div',{class:'banner',style:'background:var(--ok-soft);color:var(--ok)'},
         `직원 ${res.people.length}명, ${res.days[0]}일~${res.days[res.days.length-1]}일 근무를 읽었어요. 연·월이 맞는지 확인해 주세요.`));
       out.push(ymInputs());
-      const show = res.days.slice(0,10);
-      out.push(h('label',{class:'f'},'미리보기 (앞 10일)'));
-      out.push(h('div',{class:'scroll'}, h('table',{class:'pv'},
-        h('tr',null,h('th',null,'이름'),...show.map(d=>h('th',null,d))),
-        ...res.people.map(p=>h('tr',null,h('td',null,p.name),...show.map(d=>h('td',null,p.shifts[d]||'')))))));
+      out.push(h('label',{class:'f'},`근무표 미리보기 · 옆으로 밀어서 보기`));
+      out.push(pvTable(res));
       const codes = Object.entries(res.codes).sort((a,b)=>b[1]-a[1]);
       if (codes.length){
         out.push(h('label',{class:'f'},'이 근무가 있는 날은 자동으로 "안 됨" 처리 (눌러서 선택)'));
@@ -807,9 +850,9 @@ function calendar(me, mark){
     const isGood = good.includes(d);
     const label = st==='no'?'안 됨':st==='auto'?'근무':st==='okov'?'가능':'';
     const s = sum[d-1];
-    const cell = h('div',{class:['day', wd===0?'sun':wd===6?'sat':'', st, past?'past':'', isGood?'good':''].join(' ')},
+    const cell = h('div',{class:['day', isRedDay(r.year,r.month,d)?'sun':'', st, past?'past':'', isGood?'good':''].join(' ')},
       h('div',{class:'n'},d),
-      code?h('div',{class:'code'},code):null,
+      code?h('div',{class:'code '+codeClass(code)},code):null,
       isGood?h('div',{class:'star'},'⭐'):null,
       h('div',{class:'st'},label),
       s?h('div',{class:'cnt'},`가능 ${s.avail}/${s.total}`):null);
@@ -870,7 +913,7 @@ function resultView(){
   sum.forEach(x=>{
     const wd = new Date(r.year, r.month-1, x.d).getDay();
     c3.append(h('div',{class:'it'+(x.good?' star':'')},
-      h('div',{class:'row'}, h('b',{style:wd===0?'color:var(--sun)':wd===6?'color:var(--sat)':null}, `${r.month}/${x.d}(${WD[wd]})`), x.good?h('span',null,'⭐'):null,
+      h('div',{class:'row'}, h('b',{style:isRedDay(r.year,r.month,x.d)?'color:var(--sun)':null}, `${r.month}/${x.d}(${WD[wd]})`), x.good?h('span',null,'⭐'):null,
         h('div',{class:'grow'}), h('span',null, `${x.avail}/${x.total}명 가능`)),
       h('div',{class:'bar'}, h('span',{style:`width:${x.total?Math.round(x.avail/x.total*100):0}%`})),
       x.no.length?h('div',{class:'why'}, ...x.no.map((n,i)=>[i?', ':'', h('b',null,n.name), `(${n.why})`])):null));
