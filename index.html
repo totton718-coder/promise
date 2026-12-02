@@ -31,6 +31,11 @@ button{font:inherit;border:0;border-radius:10px;padding:10px 14px;background:var
 button.pri{background:var(--pri);color:#fff}
 button.ghost{background:transparent;color:var(--sub);padding:6px 8px;font-weight:500;white-space:nowrap}
 button.big{width:100%;padding:14px;font-size:16px}
+button.danger{background:var(--no-soft);color:var(--no)}
+button.danger.pri{background:var(--no);color:#fff}
+.mine-row{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.mine-row:last-child{border-bottom:0}
+.mine-row .past{font-size:12px;color:var(--sub);background:var(--auto-soft);border-radius:6px;padding:1px 6px;margin-left:6px;white-space:nowrap}
 button:disabled{opacity:.45;cursor:default}
 .chip{display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:13px;margin:3px 4px 3px 0;cursor:pointer;user-select:none}
 .chip.on{background:var(--no-soft);border-color:var(--no);color:var(--no);font-weight:600}
@@ -421,7 +426,16 @@ async function firebaseStore(cfg){
     watchRoom(id, cb, err){ return fs.onSnapshot(fs.doc(db,'rooms',id), s=>cb(s.exists()?s.data():null), err); },
     updateRoom(id, patch){ return fs.updateDoc(fs.doc(db,'rooms',id), patch); },
     watchMarks(id, cb, err){ return fs.onSnapshot(fs.collection(db,'rooms',id,'marks'), qs=>{ const o={}; qs.forEach(d=>o[d.id]=d.data()); cb(o); }, err); },
-    setMark(id, key, data){ return fs.setDoc(fs.doc(db,'rooms',id,'marks',key), {...data, updatedAt: fs.serverTimestamp()}); }
+    setMark(id, key, data){ return fs.setDoc(fs.doc(db,'rooms',id,'marks',key), {...data, updatedAt: fs.serverTimestamp()}); },
+    async deleteRoom(id){
+      /* 사람들의 표시를 먼저 지우고(관리자만 가능) 방 문서를 지웁니다.
+         표시 삭제가 막혀도 방 문서가 사라지면 링크는 열리지 않습니다. */
+      try{
+        const qs = await fs.getDocs(fs.collection(db,'rooms',id,'marks'));
+        if (!qs.empty){ const b = fs.writeBatch(db); qs.forEach(d=>b.delete(d.ref)); await b.commit(); }
+      }catch(e){ console.warn('표시 삭제 실패(방 삭제는 계속):', e); }
+      await fs.deleteDoc(fs.doc(db,'rooms',id));
+    }
   };
 }
 function localStore(){
@@ -438,7 +452,13 @@ function localStore(){
     watchRoom(id, cb){ const f=()=>{ const r=read('pp_r_'+id); if(r){ delete r._token; delete r._admins; } cb(r); }; subs.add(f); f(); return ()=>subs.delete(f); },
     async updateRoom(id, patch){ const r=read('pp_r_'+id); Object.assign(r, patch); ls('pp_r_'+id, JSON.stringify(r)); emit(); },
     watchMarks(id, cb){ const f=()=>cb(read('pp_m_'+id)||{}); subs.add(f); f(); return ()=>subs.delete(f); },
-    async setMark(id, key, data){ const m=read('pp_m_'+id)||{}; m[key]={...data, updatedAt:Date.now()}; ls('pp_m_'+id, JSON.stringify(m)); emit(); }
+    async setMark(id, key, data){ const m=read('pp_m_'+id)||{}; m[key]={...data, updatedAt:Date.now()}; ls('pp_m_'+id, JSON.stringify(m)); emit(); },
+    async deleteRoom(id){
+      const r=read('pp_r_'+id);
+      if (!r) return;
+      if (!(r._admins||[]).includes(uid)) throw new Error('관리자만 삭제할 수 있어요');
+      ls('pp_r_'+id, null); ls('pp_m_'+id, null); emit();
+    }
   };
 }
 
@@ -560,10 +580,15 @@ function renderHome(){
   function minePart(){
     const mine = myRooms();
     if (!mine.length) return null;
+    const past = mine.filter(x=>isPastYm(x.ym)).length;
     return h('div',{class:'card'}, h('h2',null,'내가 만든 약속'),
-      ...mine.map(x=>h('div',{class:'row',style:'padding:6px 0;border-bottom:1px solid var(--line)'},
-        h('div',{class:'grow'}, x.kind==='friends'?'👫 ':'🏢 ', x.title, ' ', h('span',{class:'sub'}, x.ym)),
-        h('button',{onclick:()=>location.href=BASE+'?r='+encodeURIComponent(x.id)},'열기'))));
+      past?h('div',{class:'sub'},`지난 약속 ${past}개는 🗑 를 눌러 지울 수 있어요.`):null,
+      ...mine.map(x=>h('div',{class:'mine-row'},
+        h('div',{class:'grow'}, x.kind==='friends'?'👫 ':'🏢 ', x.title, ' ', h('span',{class:'sub'}, x.ym),
+          isPastYm(x.ym)?h('span',{class:'past'},'지난 약속'):null),
+        h('button',{onclick:()=>location.href=BASE+'?r='+encodeURIComponent(x.id)},'열기'),
+        h('button',{class:'danger',title:'이 약속 삭제하기','aria-label':x.title+' 삭제하기',
+          onclick:async e=>{ e.target.disabled=true; const done=await deleteRoomFlow(x.id, x.title); e.target.disabled=false; if(done) view(); }},'🗑'))));
   }
   function view(){
     const kids = [];
@@ -851,6 +876,29 @@ function renderHome(){
   view();
 }
 function myRooms(){ try{ return JSON.parse(ls('pp_mine')||'[]'); }catch(e){ return []; } }
+function forgetRoom(id){ ls('pp_mine', JSON.stringify(myRooms().filter(x=>x.id!==id))); ls('pp_admin_'+id, null); ls('pp_me_'+id, null); }
+function isPastYm(ym){
+  const m = String(ym||'').match(/^(\d{4})\.(\d{1,2})$/);
+  if (!m) return false;
+  const now = new Date();
+  return (+m[1])*12 + (+m[2]) < now.getFullYear()*12 + (now.getMonth()+1);
+}
+/* 약속 삭제: 성공하면 내 목록에서도 지웁니다. */
+async function deleteRoomFlow(id, title){
+  if (!confirm(`"${title}" 약속을 삭제할까요?\n\n모든 사람의 표시가 함께 지워지고, 공유한 링크도 열리지 않아요.\n되돌릴 수 없어요.`)) return false;
+  try{
+    await S.store.deleteRoom(id);
+    forgetRoom(id);
+    toast('삭제했어요');
+    return true;
+  }catch(e){
+    console.error(e);
+    if (confirm('삭제하지 못했어요 ('+(e && e.message || e)+')\n\n내 목록에서만 지울까요? (약속 자체는 남아 있어요)')){
+      forgetRoom(id); toast('목록에서 지웠어요'); return true;
+    }
+    return false;
+  }
+}
 function rememberRoom(id, d){ const a=myRooms().filter(x=>x.id!==id); a.unshift({id, kind:d.kind||'dept', title:d.title, ym:`${d.year}.${d.month}`}); ls('pp_mine', JSON.stringify(a.slice(0,20))); }
 
 /* ================= 약속 화면 ================= */
@@ -1082,6 +1130,13 @@ function adminView(){
       h('button',{onclick:copyAdmin},'관리자 링크 복사')),
     h('div',{class:'sub mt'},'다음 달 약속은 홈에서 새로 만드세요.'),
     h('button',{class:'ghost',onclick:()=>location.href=BASE},'← 홈 / 새 약속 만들기')));
+  out.push(h('div',{class:'card'}, h('h2',null,'약속 삭제'),
+    h('div',{class:'sub'},'이 약속과 모든 사람의 표시가 지워져요. 공유한 링크도 열리지 않고, 되돌릴 수 없어요.'),
+    h('button',{class:'danger big mt',onclick:async e=>{
+      e.target.disabled=true;
+      const done = await deleteRoomFlow(S.roomId, r.title);
+      if (done) location.href = BASE; else e.target.disabled=false;
+    }},'이 약속 삭제하기')));
   return out;
 }
 </script>
