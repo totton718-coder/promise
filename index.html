@@ -1267,6 +1267,10 @@ async function copyAdmin(){ const ok=await copyText(adminUrl()); toast(ok?'관�
 function renderRoom(){
   const r = S.room, q = new URLSearchParams(location.search);
   const kids = [];
+  /* 카톡 링크로 처음 들어온 사람에겐 '내 약속'이 빈 화면이라 앱 이름을 보여 준다 */
+  kids.push(h('div',{class:'hd mb'},
+    h('button',{class:'link',onclick:()=>location.href=BASE},
+      myRooms().length ? '← 내 약속' : '← 언제모여')));
   kids.push(h('div',{class:'top'},
     h('div',null, h('h1',null, r.title, ' ', S.admin?h('span',{class:'badge'},'관리자'):null), h('div',{class:'sub'}, `${r.year}년 ${r.month}월 · ${isF()?'':'직원 '}${(r.people||[]).length}명`)),
     h('button',{class:'pri',onclick:shareStaff},'카톡 공유')));
