@@ -585,6 +585,31 @@ function inviteCard(r, friends, url){
     buttons:[{title:'일정 공유하기', link}]
   };
 }
+/* 아직 표시 안 한 사람 찌르기. 이름은 카드 설명에 들어간다 */
+function nudgeCard(r, waiting, url){
+  const names = waiting.map(p=>p.name);
+  const some = names.length > 4 ? `${names.slice(0,3).join(', ')} 외 ${names.length-3}명` : names.join(', ');
+  const link = {webUrl:url, mobileWebUrl:url};
+  return {
+    objectType:'feed',
+    content:{ title:r.title, description:`아직 안 하신 분: ${some}`,
+      imageUrl:new URL('card/nudge.png', BASE).href, imageWidth:800, imageHeight:400, link },
+    buttons:[{title:'안 되는 날 고르기', link}]
+  };
+}
+/* 집계 결과. 1등 날짜를 설명에 넣고, 자세한 건 눌러서 본다 */
+function resultCard(r, ranked, url){
+  const top = ranked[0], wd = d => WD[new Date(r.year, r.month-1, d).getDay()];
+  const desc = top ? `${r.month}월 ${top.d}일(${wd(top.d)}) · ${top.avail}/${top.total}명 가능`
+                   : '아직 결과가 없어요';
+  const link = {webUrl:url, mobileWebUrl:url};
+  return {
+    objectType:'feed',
+    content:{ title:r.title, description:desc,
+      imageUrl:new URL('card/result.png', BASE).href, imageWidth:800, imageHeight:400, link },
+    buttons:[{title:'결과 보기', link}]
+  };
+}
 // 카드를 보냈으면 true. 못 보내면 부른 쪽에서 링크 공유로 대신한다
 function sendKakao(card){
   const K = window.Kakao, key = (window.APP_CONFIG||{}).kakaoKey;
@@ -1389,7 +1414,10 @@ function resultView(){
   out.push(h('div',{class:'card'},
     h('h2',null,`응답 현황 ${responded.length}/${people.length}명`),
     waiting.length?h('div',null, h('div',{class:'sub'},'아직 응답 안 한 사람'), ...waiting.map(p=>h('span',{class:'chip',style:'cursor:default'},p.name))):h('div',{class:'sub'},'모두 응답했어요'),
-    waiting.length?h('button',{class:'mt',onclick:()=>shareLink(r.title, `[${r.title}] 아직 날짜 체크 안 하신 분: ${waiting.map(p=>p.name).join(', ')}\n안 되는 날만 눌러 주세요 🙏`, staffUrl())},'안 한 사람 카톡으로 콕 찌르기'):null,
+    waiting.length?h('button',{class:'mt',onclick:()=>{
+      if (sendKakao(nudgeCard(r, waiting, staffUrl()))) return;
+      shareLink(r.title, `[${r.title}] 아직 날짜 체크 안 하신 분: ${waiting.map(p=>p.name).join(', ')}\n안 되는 날만 눌러 주세요 🙏`, staffUrl());
+    }},'안 한 사람 카톡으로 콕 찌르기'):null,
     ...memos.map(p=>h('div',{class:'why mt'}, h('b',null,p.name), ' — ', S.marks[Core.keyOf(p.name)].memo))));
   const c3 = h('div',{class:'card list'}, h('h2',null,'날짜별'));
   sum.forEach(x=>{
@@ -1410,6 +1438,7 @@ function resultView(){
 }
 function shareResult(ranked){
   const r=S.room, wd=d=>WD[new Date(r.year,r.month-1,d).getDay()];
+  if (sendKakao(resultCard(r, ranked, staffUrl()))) return;
   const lines = ranked.map((x,i)=>`${i+1}. ${r.month}/${x.d}(${wd(x.d)}) ${x.avail}/${x.total}명 가능${x.good?' ⭐':''}${x.no.length?' — 안 됨: '+x.no.map(n=>n.name).join(', '):''}`);
   shareLink(r.title, `[${r.title}] 지금까지 결과\n${lines.join('\n')}\n자세히 보기 👇`, staffUrl());
 }

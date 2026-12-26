@@ -19,7 +19,21 @@ body{width:800px;height:400px;background:#1f3b4d;color:#f6f3ec;font-family:"IBM 
 .month.two{font-size:172px;letter-spacing:-.03em}.month.two span{font-size:66px}
 .cal{display:grid;grid-template-columns:repeat(7,50px);text-align:center;font-size:25px;line-height:46px;font-variant-numeric:tabular-nums}
 .cal b{font-weight:500;font-size:22px;color:#9fb0bb}.cal i{font-style:normal;font-weight:500}.cal .red{color:#f0988d}
-.plain{font-size:70px;font-weight:700;letter-spacing:-.04em;line-height:1.25}svg{width:250px;height:250px}`;
+.plain{font-size:70px;font-weight:700;letter-spacing:-.04em;line-height:1.25}svg{width:250px;height:250px}
+.plain small{display:block;font-size:30px;font-weight:500;color:#9fb0bb;letter-spacing:-.02em;margin-top:14px}`;
+
+// 콕 찌르기: 두 줄은 체크, 한 줄은 빈 칸(산호색으로 눈에 띄게)
+const listSvg = `<svg viewBox="0 0 250 250" fill="none" xmlns="http://www.w3.org/2000/svg">${
+  [0,1,2].map(i => { const y = 38 + i*68, done = i < 2, c = done ? '#f6f3ec' : '#f0988d'; return `
+  <rect x="8" y="${y}" width="46" height="46" rx="12" stroke="${c}" stroke-width="6"/>${
+  done ? `<path d="M20 ${y+24} l10 11 l17 -21" stroke="${c}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>` : ''}
+  <rect x="72" y="${y+13}" width="${done ? 120 : 150}" height="20" rx="10" fill="${c}" opacity="${done ? .42 : 1}"/>`; }).join('')}</svg>`;
+
+// 결과: 날짜 격자에서 한 날만 꽉 찬 동그라미
+const gridSvg = `<svg viewBox="0 0 250 250" fill="none" xmlns="http://www.w3.org/2000/svg">${
+  [...Array(28)].map((_, i) => { const x = 22 + (i%7)*34, y = 42 + Math.floor(i/7)*52;
+  return i === 16 ? `<circle cx="${x}" cy="${y}" r="24" fill="#f6f3ec"/>`
+    : `<circle cx="${x}" cy="${y}" r="9" fill="#f6f3ec" opacity="${i%7 === 0 ? '.55' : '.3'}"/>`; }).join('')}</svg>`;
 const page = body => `<!DOCTYPE html><meta charset="utf-8"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@500;700&display=block"><style>${css}</style>${body}`;
 
 (async () => {
@@ -32,6 +46,8 @@ const page = body => `<!DOCTYPE html><meta charset="utf-8"><link rel="stylesheet
   };
   const icon = fs.readFileSync(path.join(root, 'favicon.svg'), 'utf8').replace('viewBox="0 0 512 512"', 'viewBox="100 90 312 320"');
   await shot('plain', `<div class="plain">언제<br>만날까요?</div>${icon}`);
+  await shot('nudge', `<div class="plain">아직<br>안 하셨어요?<small>안 되는 날만 누르면 끝나요</small></div>${listSvg}`);
+  await shot('result', `<div class="plain">날짜<br>나왔어요<small>가장 많이 되는 날</small></div>${gridSvg}`);
   for (const y of Core.HOLI_YEARS) for (let m = 1; m <= 12; m++) {
     if (y < FIRST[0] || (y === FIRST[0] && m < FIRST[1])) continue;
     await shot(`${y}-${String(m).padStart(2, '0')}`, `<div class="month${m > 9 ? ' two' : ''}">${m}<span>월</span></div>${calendar(y, m)}`);
