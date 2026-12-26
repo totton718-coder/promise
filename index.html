@@ -17,7 +17,9 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="약속잡기">
-<meta property="og:image" content="icon-512.png">
+<meta property="og:image" content="https://totton718-coder.github.io/promise/card/plain.png">
+<meta property="og:image:width" content="800">
+<meta property="og:image:height" content="400">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -223,6 +225,8 @@ if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
 ============================================================= -->
 <script id="config">
 window.APP_CONFIG = {
+  // 카카오 개발자 콘솔의 JavaScript 키(웹에 드러나도 되는 키). 비워 두면 카드 대신 휴대폰 공유창으로 링크를 보냅니다.
+  kakaoKey: "",
   firebase: {
     apiKey: "AIzaSyARBBZpsebX5eLUZSOKS3dF3t6SV7U3Jpo",
     authDomain: "dept-promise.firebaseapp.com",
@@ -557,6 +561,38 @@ async function shareLink(title, text, url){
   toast(ok ? '링크를 복사했어요. 카톡 대화방에 붙여넣기 하세요.' : '복사에 실패했어요. 주소창의 링크를 직접 복사해 주세요.');
 }
 
+/* ---------------- 카카오톡 카드 ---------------- */
+const CARD_MONTHS = ['2026-12','2028-12']; // card/ 폴더에 그림이 있는 달(tools/make-cards.js)
+let kakaoLoading = null;
+// 누른 순간 카카오톡이 바로 열리도록 약속을 열 때 미리 받아 둔다
+function readyKakao(){
+  if (!(window.APP_CONFIG||{}).kakaoKey || window.Kakao || kakaoLoading) return;
+  const sc = kakaoLoading = document.createElement('script');
+  sc.src = 'https://t1.kakaocdn.net/kakao_js_sdk/2.8.2/kakao.min.js';
+  sc.integrity = 'sha384-zt/G7/KfaRQ9dT/QIkS0ujMtzouJqzuSJcXVQu50x0rl/+mD1dc70AeOejVbMD9E';
+  sc.crossOrigin = 'anonymous';
+  sc.onerror = () => { sc.remove(); kakaoLoading = null; };
+  document.head.append(sc);
+}
+function inviteCard(r, friends, url){
+  const ym = `${r.year}-${String(r.month).padStart(2,'0')}`;
+  const pic = ym >= CARD_MONTHS[0] && ym <= CARD_MONTHS[1] ? ym : 'plain';
+  const link = {webUrl:url, mobileWebUrl:url};
+  return {
+    objectType:'feed',
+    content:{ title:r.title, description: friends ? '언제 만날까요? 안 되는 날만 눌러 주세요' : '근무표 보고 안 되는 날만 눌러 주세요',
+      imageUrl:new URL(`card/${pic}.png`, BASE).href, imageWidth:800, imageHeight:400, link },
+    buttons:[{title:'일정 공유하기', link}]
+  };
+}
+// 카드를 보냈으면 true. 못 보내면 부른 쪽에서 링크 공유로 대신한다
+function sendKakao(card){
+  const K = window.Kakao, key = (window.APP_CONFIG||{}).kakaoKey;
+  if (!key || !K) return false;
+  try{ if (!K.isInitialized()) K.init(key); K.Share.sendDefault(card); return true; }
+  catch(e){ console.warn('카카오톡 공유:', e); return false; }
+}
+
 /* ---------------- 저장소: Firebase 또는 체험(로컬) ---------------- */
 async function firebaseStore(cfg){
   const V='10.12.2', G=`https://www.gstatic.com/firebasejs/${V}/`;
@@ -644,6 +680,7 @@ const S = { store:null, roomId:null, room:null, marks:{}, admin:false, tab:'mark
     loaded=true; clearTimeout(timer);
     if (!room){ mount(h('div',{class:'card'}, h('h2',null,'없는 약속이에요'), h('div',{class:'sub'},'링크가 잘못되었거나 삭제된 약속입니다.'), h('button',{class:'mt',onclick:()=>location.href=BASE},'새 약속 만들기'))); return; }
     S.room = room;
+    readyKakao();
     if (S.admin) rememberRoom(r, room);
     renderRoom();
   }, e=>{ console.error(e); toast('불러오기 오류: '+(e.message||e)); });
@@ -1193,6 +1230,7 @@ function staffUrl(){ return BASE + '?r=' + S.roomId; }
 function adminUrl(){ return BASE + '?r=' + S.roomId + '&k=' + (ls('pp_admin_'+S.roomId)||''); }
 function shareStaff(){
   const r=S.room;
+  if (sendKakao(inviteCard(r, isF(), staffUrl()))) return;
   shareLink(r.title, isF() ? `[${r.title}] ${r.month}월에 언제 만날까요?\n안 되는 날만 눌러 주세요 👇` : `[${r.title}] ${r.month}월 약속 날짜 정해요!\n근무표 보고 안 되는 날만 눌러 주세요 👇`, staffUrl());
 }
 async function copyAdmin(){ const ok=await copyText(adminUrl()); toast(ok?'관리자 링크를 복사했어요. 나만 보관하세요(카톡 "나와의 채팅" 추천).':'복사 실패'); }
