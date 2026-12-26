@@ -88,6 +88,10 @@ button:disabled{opacity:.45;cursor:default}
 .chip.on{background:var(--no-soft);border-color:var(--no);color:var(--no);font-weight:600}
 .chip small{color:var(--sub);font-weight:400}
 .banner{background:var(--star-soft);color:#7a5512;border-radius:4px;padding:10px 12px;font-size:13px;margin:8px 0}
+.carry{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:12px;margin:10px 0}
+.carry .d{font-size:13px;color:var(--sub);line-height:1.5}
+.carry .d b{color:var(--ink);font-weight:600}
+.carry button{margin-top:9px;width:100%}
 .tabs{display:flex;background:#e7e2d7;border-radius:6px;padding:3px;margin:10px 0}
 .tabs button{flex:1;background:transparent;color:var(--sub);padding:9px}
 .tabs button.on{background:var(--card);color:var(--ink);border:1px solid var(--line)}
@@ -1318,6 +1322,18 @@ function markView(){
       h('div',null, h('h2',{style:'margin:0'}, `${meNow.name}님`), h('div',{class:'sub'},'안 되는 날만 눌러 주세요. 누르면 바로 저장돼요.')),
       h('button',{class:'ghost',onclick:()=>{ S.me=null; ls('pp_me_'+S.roomId,null); renderRoom(); }},'이름 바꾸기')));
   }
+  /* 아직 아무것도 표시 안 했을 때만. 이미 찍은 걸 덮어쓰지 않는다 */
+  const prev = meNow && !(mark.no||[]).length ? lastMark() : null;
+  if (prev) card.append(h('div',{class:'carry'},
+    h('div',{class:'d'}, '지난번 ', h('b',null,prev.title), '에서 ',
+      h('b',null,`${prev.no.length}일`), '을 안 된다고 표시하셨어요. 같은 달이라 그대로 쓸 수 있어요.'),
+    h('button',{onclick:()=>{
+      const dim = new Date(r.year, r.month, 0).getDate();
+      const no = (prev.no||[]).filter(d=>d>=1 && d<=dim);
+      saveMark(meNow.name, {...mark, no,
+        memo: (mark.memo||'').trim() ? mark.memo : (prev.memo||'')});
+      toast(`${no.length}일을 가져왔어요. 바뀐 날은 눌러서 고치세요.`);
+    }},'그대로 가져오기')));
   card.append(h('div',{class:'mt'}, calendar(meNow, mark)));
   card.append(h('div',{class:'legend'},
     h('span',null,h('i',{style:'background:var(--no-soft);border-color:var(--no)'}),'안 됨'),
@@ -1389,7 +1405,26 @@ function saveMark(name, data){
   const key = Core.keyOf(name);
   const clean = {name, no:data.no||[], ok:data.ok||[], memo:String(data.memo||'').slice(0,80)};
   S.marks[key] = clean; renderRoom();
+  rememberMyMark(clean);
   saveQ = saveQ.then(()=>S.store.setMark(S.roomId, key, clean)).catch(e=>toast('저장 실패: '+(e.message||e)));
+}
+/* 다른 약속에서 그대로 가져올 수 있게, 내가 표시한 안 되는 날을 이 기기에 남긴다.
+   방 데이터가 아니라 내 기기에만 둔다 */
+function rememberMyMark(mark){
+  const r = S.room;
+  if (!r || !(mark.no||[]).length) return;
+  ls('pp_lastmark', JSON.stringify({room:S.roomId, title:r.title, y:r.year, m:r.month,
+                                    name:mark.name, no:mark.no, memo:mark.memo||''}));
+}
+/* 가져올 게 있으면 돌려준다. 달이 다르면 같은 날짜라도 요일이 달라
+   그대로 옮기면 틀린 날이 되므로, 같은 연월일 때만 내놓는다 */
+function lastMark(){
+  let v = null;
+  try{ v = JSON.parse(ls('pp_lastmark')||'null'); }catch(e){}
+  if (!v || !(v.no||[]).length) return null;
+  const r = S.room;
+  if (v.room === S.roomId || v.y !== r.year || v.m !== r.month) return null;
+  return v;
 }
 
 /* ---- 결과 ---- */
