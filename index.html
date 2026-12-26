@@ -149,6 +149,30 @@ table.pv td.blk span{display:inline-block;min-width:22px;padding:2px 0;border-ra
 details summary{cursor:pointer;color:var(--sub);font-size:13px;margin-top:12px}
 .err{color:var(--no);font-size:13px;margin-top:6px}
 .center{text-align:center}
+/* 시작 화면 앱바 */
+.appbar{display:flex;align-items:center;gap:9px;padding:0 0 12px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+.appbar .mk{width:27px;height:27px;border-radius:8px;background:var(--pri);display:flex;align-items:center;justify-content:center;flex:none}
+.appbar h1{font-size:17px;margin:0}
+.appbar .sp{flex:1}
+/* 화면 아래 고정 버튼 */
+.fixbar{position:fixed;left:0;right:0;bottom:0;z-index:50;
+  padding:14px 12px calc(14px + env(safe-area-inset-bottom,0px));
+  background:linear-gradient(180deg,rgba(242,239,233,0),var(--bg) 45%)}
+.fixbar .in{max-width:720px;margin:0 auto;padding:0 calc(env(safe-area-inset-left,0px)) 0 calc(env(safe-area-inset-right,0px))}
+/* 약속이 없을 때 안내 */
+.steps{margin-top:14px;display:grid;gap:9px}
+.steps > div{display:flex;gap:10px;align-items:baseline;font-size:14px}
+.steps b{flex:none;width:19px;height:19px;border-radius:50%;background:var(--pri-soft);color:var(--pri);
+  font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;transform:translateY(3px)}
+.mini{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.mini .cap{font-size:12px;color:var(--sub);margin-bottom:8px}
+.mg{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+.mg i{aspect-ratio:1;border:1px solid var(--line);border-radius:3px;background:var(--card);font-style:normal;
+  font-size:10px;color:var(--sub);display:flex;align-items:center;justify-content:center}
+.mg i.h{border:0;background:none}
+.mg i.no{background:var(--no-soft);border-color:var(--no);color:var(--no)}
+.mg i.ok{background:var(--ok-soft);border-color:var(--ok);color:var(--ok);font-weight:700}
+.mg i.q{opacity:.45}
 .hd{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 .hd h1{margin:0}
 .link{background:none;border:0;padding:4px 0;color:var(--pri);font-size:13px;font-weight:600;
@@ -456,6 +480,23 @@ function h(tag, attrs, ...kids){
   return el;
 }
 /* 이모지 대신 쓰는 단색 선 아이콘 */
+/* 앱바에 쓰는 작은 앱 마크 */
+function appMark(size){
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS,'svg');
+  svg.setAttribute('viewBox','0 0 512 512'); svg.setAttribute('width',size); svg.setAttribute('height',size);
+  svg.setAttribute('fill','none'); svg.setAttribute('stroke','#f6f3ec'); svg.setAttribute('stroke-width','30');
+  svg.setAttribute('stroke-linecap','round'); svg.setAttribute('stroke-linejoin','round');
+  svg.setAttribute('aria-hidden','true');
+  const r = document.createElementNS(NS,'rect');
+  r.setAttribute('x','118'); r.setAttribute('y','140'); r.setAttribute('width','276');
+  r.setAttribute('height','252'); r.setAttribute('rx','26'); svg.appendChild(r);
+  ['M118 212h276','M186 106v56M326 106v56','M180 300l50 50 102-102'].forEach(d=>{
+    const path = document.createElementNS(NS,'path'); path.setAttribute('d', d); svg.appendChild(path);
+  });
+  return svg;
+}
+
 function mount(...nodes){ $app.replaceChildren(...nodes); hideSplash(); }
 let splashDone = false;
 function hideSplash(){
@@ -688,6 +729,14 @@ function renderHome(){
   /* 기본은 일반 모임. 근무표(부서)는 머리글의 링크로 전환한다. */
   const st = { view:'home', kind:'friends', title:'', wb:null, sheet:null, rows:null, res:null, opt:{}, year:nx.getFullYear(), month:nx.getMonth()+1, auto:new Set(), mode:'manual', manual:'' };
 
+  /* 결과가 어떻게 보이는지 작은 달력으로 한 번 보여 준다 */
+  function miniPreview(){
+    const g = h('div',{class:'mg'});
+    ['일','월','화','수','목','금','토'].forEach(w=>g.append(h('i',{class:'h'},w)));
+    const pat = {3:'no',5:'no',8:'ok',11:'no',14:'no',17:'ok',19:'no'};
+    for (let d=1; d<=21; d++) g.append(h('i',{class:pat[d]||'q'}, String(d)));
+    return h('div',{class:'mini'}, h('div',{class:'cap'},'이렇게 한눈에 보여요'), g);
+  }
   function mineRow(x){
     return h('div',{class:'mine-row'},
       h('button',{class:'open',onclick:()=>location.href=BASE+'?r='+encodeURIComponent(x.id)},
@@ -702,7 +751,12 @@ function renderHome(){
     const mine = myRooms();
     if (!mine.length) return h('div',{class:'card'}, h('h2',null,'내 약속'),
       h('div',{class:'sub mt'},'아직 만든 약속이 없어요.'),
-      h('div',{class:'sub'},'링크를 보내면 각자 안 되는 날만 눌러요. 누가 언제 되는지 한눈에 보여요.'));
+      h('div',{class:'steps'},
+        ...[['1','모임 이름과 만날 달, 사람 이름을 적어요'],
+            ['2','만들어진 링크를 카톡방에 보내요'],
+            ['3','각자 안 되는 날만 누르면 끝']]
+          .map(([n,t])=>h('div',null, h('b',null,n), h('span',null,t)))),
+      miniPreview());
     // 지난 약속은 아래로 묶어 둔다
     const now = mine.filter(x=>!isPastYm(x.ym)), past = mine.filter(x=>isPastYm(x.ym));
     return h('div',{class:'card'}, h('h2',null,'내 약속'),
@@ -720,11 +774,23 @@ function renderHome(){
 
     /* 시작 화면 — 만들어 둔 약속을 확인하는 곳 */
     if (st.view === 'home'){
-      kids.push(h('div',{class:'hd'}, h('h1',null,'약속 잡기')));
+      kids.push(h('div',{class:'appbar'},
+        h('div',{class:'mk'}, appMark(17)),
+        h('h1',null,'약속 잡기'),
+        h('div',{class:'sp'}),
+        h('button',{class:'link',onclick:()=>{
+          st.kind='dept'; st.mode='image'; st.rows=null; st.res=null; st.wb=null; st.opt={}; st.auto=new Set();
+          go('new');
+        }},'근무표로 만들기')));
       const demo = demoBanner(); if (demo) kids.push(demo);
       kids.push(minePart());
-      kids.push(h('button',{class:'pri big',onclick:()=>go('new')},'새 모임 잡기'));
       const ins = installCard(); if (ins) kids.push(ins);
+      kids.push(h('div',{class:'fixbar'}, h('div',{class:'in'},
+        h('button',{class:'pri big',onclick:()=>{
+          // 근무표를 보다 돌아왔어도 '모임'으로 돌려놓고 연다
+          st.kind='friends'; st.mode='manual'; st.rows=null; st.res=null; st.wb=null; st.opt={}; st.auto=new Set();
+          go('new');
+        }},'새 모임 잡기'))));
       mount(...kids); return;
     }
 
