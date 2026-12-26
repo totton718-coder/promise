@@ -686,7 +686,7 @@ function renderHome(){
   const now = new Date();
   const nx = new Date(now.getFullYear(), now.getMonth()+1, 1);
   /* 기본은 일반 모임. 근무표(부서)는 머리글의 링크로 전환한다. */
-  const st = { view:myRooms().length?'home':'new', kind:'friends', title:'', wb:null, sheet:null, rows:null, res:null, opt:{}, year:nx.getFullYear(), month:nx.getMonth()+1, auto:new Set(), mode:'manual', manual:'' };
+  const st = { view:'home', kind:'friends', title:'', wb:null, sheet:null, rows:null, res:null, opt:{}, year:nx.getFullYear(), month:nx.getMonth()+1, auto:new Set(), mode:'manual', manual:'' };
 
   function mineRow(x){
     return h('div',{class:'mine-row'},
@@ -700,7 +700,9 @@ function renderHome(){
   }
   function minePart(){
     const mine = myRooms();
-    if (!mine.length) return null;
+    if (!mine.length) return h('div',{class:'card'}, h('h2',null,'내 약속'),
+      h('div',{class:'sub mt'},'아직 만든 약속이 없어요.'),
+      h('div',{class:'sub'},'링크를 보내면 각자 안 되는 날만 눌러요. 누가 언제 되는지 한눈에 보여요.'));
     // 지난 약속은 아래로 묶어 둔다
     const now = mine.filter(x=>!isPastYm(x.ym)), past = mine.filter(x=>isPastYm(x.ym));
     return h('div',{class:'card'}, h('h2',null,'내 약속'),
@@ -714,8 +716,6 @@ function renderHome(){
   function go(v){ st.view = v; view(); window.scrollTo(0,0); }
 
   function view(){
-    // 만든 약속이 하나도 없으면 목록 화면은 보여 줄 게 없다
-    if (st.view === 'home' && !myRooms().length) st.view = 'new';
     const kids = [];
 
     /* 시작 화면 — 만들어 둔 약속을 확인하는 곳 */
@@ -723,35 +723,30 @@ function renderHome(){
       kids.push(h('div',{class:'hd'}, h('h1',null,'약속 잡기')));
       const demo = demoBanner(); if (demo) kids.push(demo);
       kids.push(minePart());
-      kids.push(h('button',{class:'pri big',onclick:()=>go('new')},'새 약속 만들기'));
+      kids.push(h('button',{class:'pri big',onclick:()=>go('new')},'새 모임 잡기'));
       const ins = installCard(); if (ins) kids.push(ins);
       mount(...kids); return;
     }
 
     /* 만들기 화면 */
-    const hasRooms = myRooms().length > 0;
     const toDept = st.kind !== 'dept';
     kids.push(h('div',{class:'hd'},
-      hasRooms ? h('button',{class:'link',onclick:()=>go('home')},'← 내 약속')
-               : h('h1',null,'약속 잡기'),
+      h('button',{class:'link',onclick:()=>go('home')},'← 내 약속'),
       h('button',{class:'link',onclick:()=>{
         st.kind = toDept ? 'dept' : 'friends';
         st.mode = toDept ? 'image' : 'manual';
         st.rows = null; st.res = null; st.wb = null; st.opt = {}; st.auto = new Set();
         view(); window.scrollTo(0,0);
       }}, toDept ? '근무표로 만들기' : '일반 모임으로')));
-    if (hasRooms) kids.push(h('h1',{class:'mt'},'새 약속'));
+    kids.push(h('h1',{class:'mt'}, toDept ? '새 모임' : '새 부서 약속'));
     if (st.kind === 'dept') kids.push(h('div',{class:'sub'},'근무표를 올리면 당직 같은 근무일이 자동으로 빠져요.'));
-    else if (!hasRooms) kids.push(h('div',{class:'sub'},'링크를 보내면 각자 안 되는 날만 눌러요.'));
     const demo = demoBanner(); if (demo) kids.push(demo);
-    kids.push(st.kind === 'friends' ? friendsCard(!hasRooms) : deptCard(!hasRooms));
-    if (!hasRooms){ const ins = installCard(); if (ins) kids.push(ins); }
+    kids.push(st.kind === 'friends' ? friendsCard() : deptCard());
     mount(...kids);
   }
 
-  function deptCard(withHeading){
+  function deptCard(){
     const c = h('div',{class:'card'});
-    if (withHeading) c.append(h('h2',null,'새 약속'));
     c.append(h('label',{class:'f'},'약속 이름'), h('input',{type:'text',value:st.title,maxlength:60,oninput:e=>st.title=e.target.value,placeholder:'예: 12월 부서 회식'}));
     const setMode = m => { if (st.mode===m) return; st.mode=m; st.rows=null; st.res=null; st.opt={}; st.wb=null; view(); };
     c.append(h('div',{class:'tabs'},
@@ -875,9 +870,8 @@ function renderHome(){
     st.busy = false; view();
   }
 
-  function friendsCard(withHeading){
+  function friendsCard(){
     const c = h('div',{class:'card'});
-    if (withHeading) c.append(h('h2',null,'새 약속'));
     c.append(h('label',{class:'f'},'약속 이름'));
     c.append(h('input',{type:'text',value:st.title,maxlength:60,oninput:e=>st.title=e.target.value,placeholder:'예: 12월 송년회'}));
 
