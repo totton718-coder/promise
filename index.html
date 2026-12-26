@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>약속 잡기</title>
-<meta property="og:title" content="약속 잡기">
+<title>언제모여</title>
+<meta property="og:title" content="언제모여">
 <meta property="og:description" content="안 되는 날만 눌러 주세요">
 <meta property="og:type" content="website">
 <meta name="description" content="링크를 공유하면 각자 안 되는 날만 눌러, 가장 많이 되는 날을 찾아 주는 약속 날짜 잡기 앱">
@@ -16,7 +16,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="약속잡기">
+<meta name="apple-mobile-web-app-title" content="언제모여">
 <meta property="og:image" content="icon-512.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -198,7 +198,7 @@ details summary{cursor:pointer;color:var(--sub);font-size:13px;margin-top:12px}
       <path d="M186 106v56M326 106v56"/><path d="M180 300l50 50 102-102"/>
     </svg>
   </div>
-  <div class="nm">약속 잡기</div>
+  <div class="nm">언제모여</div>
   <div class="dots"><i></i><i></i><i></i></div>
   <div class="slow">연결이 느린 것 같아요.<br><button class="mt" onclick="location.reload()">새로고침</button></div>
 </div>
@@ -795,7 +795,7 @@ function renderHome(){
     if (st.view === 'home'){
       kids.push(h('div',{class:'appbar'},
         h('div',{class:'mk'}, appMark(17)),
-        h('h1',null,'약속 잡기'),
+        h('h1',null,'언제모여'),
         h('div',{class:'sp'}),
         h('button',{class:'link',onclick:()=>{
           st.kind='dept'; st.mode='image'; st.rows=null; st.res=null; st.wb=null; st.opt={}; st.auto=new Set();

@@ -1,9 +1,9 @@
-/* 약속 잡기 — 서비스워커
+/* 언제모여 — 서비스워커
    하는 일: 앱 껍데기(화면 파일·아이콘)를 캐시에 두어 홈 화면 앱처럼 바로 뜨고,
             인터넷이 없어도 화면 자체는 열리게 한다.
    하지 않는 일: 약속 데이터는 캐시하지 않는다(Firebase가 직접 주고받음). */
 
-const VERSION = 'promise-v1';
+const VERSION = 'promise-v2';
 const SHELL = [
   './',
   './index.html',

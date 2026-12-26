@@ -1,6 +1,6 @@
 {
-  "name": "약속 잡기",
-  "short_name": "약속잡기",
+  "name": "언제모여",
+  "short_name": "언제모여",
   "description": "링크를 공유하면 각자 안 되는 날만 눌러, 가장 많이 되는 날을 찾아 주는 약속 날짜 잡기 앱",
   "lang": "ko",
   "start_url": "./",
