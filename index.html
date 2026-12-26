@@ -76,6 +76,7 @@ button.danger.pri{background:var(--no);color:#fff}
 .mine-row:last-child{border-bottom:0}
 .mine-row .t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mine-row .m{display:flex;gap:6px;align-items:center;margin-top:3px;font-size:12px;color:var(--sub)}
+.mb{margin-bottom:8px}
 .grp{font-size:12px;font-weight:600;color:var(--sub);padding:14px 0 2px}
 .mine-row + .grp{border-top:1px solid var(--line);margin-top:-1px}
 .mine-row button.del{background:transparent;color:var(--sub);font-weight:500;font-size:12px;padding:8px 2px 8px 8px}
@@ -727,7 +728,25 @@ function renderHome(){
   const now = new Date();
   const nx = new Date(now.getFullYear(), now.getMonth()+1, 1);
   /* 기본은 일반 모임. 근무표(부서)는 머리글의 링크로 전환한다. */
-  const st = { view:'home', kind:'friends', title:'', wb:null, sheet:null, rows:null, res:null, opt:{}, year:nx.getFullYear(), month:nx.getMonth()+1, auto:new Set(), mode:'manual', manual:'' };
+  const st = { view:'home', kind:'friends', title:'', wb:null, sheet:null, rows:null, res:null, opt:{}, year:nx.getFullYear(), month:nx.getMonth()+1, auto:new Set(), mode:'manual', manual:'', titleSrc:'', titleAuto:false };
+  /* 관리 탭에서 '같은 사람으로 새 약속'을 눌러 왔으면 채워 둔다 */
+  let pre = null;
+  try{ pre = JSON.parse(ls('pp_prefill')||'null'); }catch(e){}
+  ls('pp_prefill', null);
+  if (pre && pre.names && pre.names.length){
+    st.view = 'new';
+    st.kind = pre.kind === 'dept' ? 'dept' : 'friends';
+    st.mode = 'manual';
+    st.manual = pre.names.join(', ');
+    // 원래 약속의 다음 달을 기본으로. 그게 이미 지났으면 돌아오는 달로.
+    if (pre.y && pre.m){
+      const ny = pre.m === 12 ? pre.y + 1 : pre.y, nm = pre.m === 12 ? 1 : pre.m + 1;
+      if (ny*12 + nm >= st.year*12 + st.month){ st.year = ny; st.month = nm; }
+    }
+    st.titleSrc = pre.title || '';
+    st.titleAuto = true;
+    st.title = swapMonth(st.titleSrc, st.month);
+  }
 
   /* 결과가 어떻게 보이는지 작은 달력으로 한 번 보여 준다 */
   function miniPreview(){
@@ -939,7 +958,8 @@ function renderHome(){
   function friendsCard(){
     const c = h('div',{class:'card'});
     c.append(h('label',{class:'f'},'약속 이름'));
-    c.append(h('input',{type:'text',value:st.title,maxlength:60,oninput:e=>st.title=e.target.value,placeholder:'예: 12월 송년회'}));
+    c.append(h('input',{type:'text',value:st.title,maxlength:60,placeholder:'예: 12월 송년회',
+      oninput:e=>{ st.title = e.target.value; st.titleAuto = false; }}));
 
     c.append(h('label',{class:'f'},'만날 달'));
     const t = new Date(), list=[];
@@ -947,12 +967,31 @@ function renderHome(){
     c.append(h('div',{class:'months'}, ...list.map((x,i)=>{
       // 연도는 이번 달과 해가 바뀌는 1월에만 적는다
       const note = i===0 ? '이번 달' : (x.m===1 ? `${x.y}년` : '');
-      return h('button',{class:(st.year===x.y&&st.month===x.m)?'on':'',onclick:()=>{ st.year=x.y; st.month=x.m; view(); }},
-        `${x.m}월`, note?h('small',null,note):null);
+      return h('button',{class:(st.year===x.y&&st.month===x.m)?'on':'',onclick:()=>{
+        st.year=x.y; st.month=x.m;
+        // 지난 모임에서 가져온 이름이면 제목의 '○월'도 따라 바꾼다
+        if (st.titleAuto && st.titleSrc) st.title = swapMonth(st.titleSrc, st.month);
+        view();
+      }}, `${x.m}월`, note?h('small',null,note):null);
     })));
 
     const names = parseManual();
     c.append(h('label',{class:'f'},'사람'));
+    const recent = myRooms().filter(x=>!x.ppl || x.ppl.length).slice(0,3);
+    if (recent.length){
+      c.append(h('div',{class:'sub'},'지난 모임에서 그대로 불러오기'));
+      c.append(h('div',{class:'mb'}, ...recent.map(x=>h('span',{class:'chip',onclick:async e=>{
+        const chip = e.currentTarget;
+        let list = x.ppl;
+        if (!list || !list.length){ chip.textContent = '불러오는 중…'; list = await fetchRoomPeople(x.id); }
+        if (!list || !list.length){ toast('사람을 불러오지 못했어요'); view(); return; }
+        st.manual = list.join(', ');
+        st.titleSrc = x.title || '';
+        if (!st.title.trim()){ st.titleAuto = true; st.title = swapMonth(st.titleSrc, st.month); }
+        view();
+        toast(`${list.length}명을 불러왔어요`);
+      }}, x.title, x.ppl && x.ppl.length ? h('small',null, x.ppl.length+'명') : null))));
+    }
     const ta = h('textarea',{placeholder:'민주, 지은, 현우\n쉼표나 줄바꿈으로 구분',
       oninput:e=>{ st.manual=e.target.value; const n=parseManual();
         btn.disabled=!canCreate(); cnt.textContent = n.length?`${n.length}명 · ${n.join(', ')}`:''; }});
@@ -1119,7 +1158,27 @@ async function deleteRoomFlow(id, title){
     return false;
   }
 }
-function rememberRoom(id, d){ const a=myRooms().filter(x=>x.id!==id); a.unshift({id, kind:d.kind||'dept', title:d.title, ym:`${d.year}.${d.month}`}); ls('pp_mine', JSON.stringify(a.slice(0,20))); }
+function rememberRoom(id, d){
+  const a = myRooms().filter(x=>x.id!==id);
+  // ppl: 다음 달에 같은 사람으로 다시 잡을 때 쓴다
+  a.unshift({id, kind:d.kind||'dept', title:d.title, ym:`${d.year}.${d.month}`,
+             ppl:(d.people||[]).map(x=>x.name).slice(0,60)});
+  ls('pp_mine', JSON.stringify(a.slice(0,20)));
+}
+/* 목록에 사람이 저장되기 전에 만든 약속이면 방을 한 번 읽어서 가져온다 */
+function fetchRoomPeople(id){
+  return new Promise(res=>{
+    let un = null, done = false;
+    const stop = v => { if (done) return; done = true; if (un){ try{ un(); }catch(e){} } res(v); };
+    try{
+      un = S.store.watchRoom(id, room => stop(room ? (room.people||[]).map(x=>x.name) : null), () => stop(null));
+      if (done && un){ try{ un(); }catch(e){} }
+    }catch(e){ stop(null); }
+    setTimeout(()=>stop(null), 6000);
+  });
+}
+/* '1월 동창 모임' + 2월 → '2월 동창 모임' */
+function swapMonth(title, m){ return String(title||'').replace(/^\s*\d{1,2}\s*월/, m+'월'); }
 
 /* ================= 약속 화면 ================= */
 function todayFrom(room){
@@ -1348,8 +1407,14 @@ function adminView(){
     h('div',{class:'row'},
       h('button',{class:'pri',onclick:shareStaff}, isF()?'공유 링크 보내기':'직원용 링크 공유'),
       h('button',{onclick:copyAdmin},'관리자 링크 복사')),
-    h('div',{class:'sub mt'},'다음 달 약속은 홈에서 새로 만드세요.'),
-    h('button',{class:'ghost',onclick:()=>location.href=BASE},'← 홈 / 새 약속 만들기')));
+    h('div',{class:'sub mt'},'다음 달에도 같은 사람으로 약속을 잡을 수 있어요.'),
+    h('div',{class:'row'},
+      h('button',{onclick:()=>{
+        ls('pp_prefill', JSON.stringify({kind:r.kind||'friends', title:r.title, y:r.year, m:r.month,
+                                         names:(r.people||[]).map(x=>x.name)}));
+        location.href = BASE;
+      }},'같은 사람으로 새 약속'),
+      h('button',{class:'ghost',onclick:()=>location.href=BASE},'← 홈'))));
   out.push(h('div',{class:'card'}, h('h2',null,'약속 삭제'),
     h('div',{class:'sub'},'이 약속과 모든 사람의 표시가 지워져요. 공유한 링크도 열리지 않고, 되돌릴 수 없어요.'),
     h('button',{class:'danger big mt',onclick:async e=>{
