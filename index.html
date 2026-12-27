@@ -91,7 +91,8 @@ button:disabled{opacity:.45;cursor:default}
 .carry{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:12px;margin:10px 0}
 .carry .d{font-size:13px;color:var(--sub);line-height:1.5}
 .carry .d b{color:var(--ink);font-weight:600}
-.carry button{margin-top:9px;width:100%}
+.carry button{margin-top:9px;width:100%;display:block}
+.carry button+button{margin-top:6px}
 .tabs{display:flex;background:#e7e2d7;border-radius:6px;padding:3px;margin:10px 0}
 .tabs button{flex:1;background:transparent;color:var(--sub);padding:9px}
 .tabs button.on{background:var(--card);color:var(--ink);border:1px solid var(--line)}
@@ -1329,17 +1330,30 @@ function markView(){
       h('button',{class:'ghost',onclick:()=>{ S.me=null; ls('pp_me_'+S.roomId,null); renderRoom(); }},'이름 바꾸기')));
   }
   /* 아직 아무것도 표시 안 했을 때만. 이미 찍은 걸 덮어쓰지 않는다 */
-  const prev = meNow && !(mark.no||[]).length ? lastMark() : null;
-  if (prev) card.append(h('div',{class:'carry'},
-    h('div',{class:'d'}, '지난번 ', h('b',null,prev.title), '에서 ',
-      h('b',null,`${prev.no.length}일`), '을 안 된다고 표시하셨어요. 같은 달이라 그대로 쓸 수 있어요.'),
-    h('button',{onclick:()=>{
+  const cands = meNow && !(mark.no||[]).length ? carryFrom() : [];
+  if (cands.length){
+    const take = prev => {
       const dim = new Date(r.year, r.month, 0).getDate();
       const no = (prev.no||[]).filter(d=>d>=1 && d<=dim);
       saveMark(meNow.name, {...mark, no,
         memo: (mark.memo||'').trim() ? mark.memo : (prev.memo||'')});
-      toast(`${no.length}일을 가져왔어요. 바뀐 날은 눌러서 고치세요.`);
-    }},'그대로 가져오기')));
+      toast(`${prev.title}에서 ${no.length}일을 가져왔어요. 바뀐 날은 눌러서 고치세요.`);
+    };
+    const box = h('div',{class:'carry'});
+    if (cands.length === 1){
+      const prev = cands[0];
+      box.append(h('div',{class:'d'}, '지난번 ', h('b',null,prev.title), '에서 ',
+        h('b',null,prev.name+'님'), '으로 ', h('b',null,`${prev.no.length}일`),
+        '을 안 된다고 표시하셨어요. 같은 달이라 그대로 쓸 수 있어요.'),
+        h('button',{onclick:()=>take(prev)},'그대로 가져오기'));
+    } else {
+      box.append(h('div',{class:'d'}, '지난 약속에 표시한 안 되는 날을 가져올 수 있어요. ',
+        h('b',null,`${r.year}년 ${r.month}월`), '인 약속만 보여요. 어느 약속에서 가져올까요?'));
+      cands.forEach(prev => box.append(h('button',{onclick:()=>take(prev)},
+        `${prev.title} · ${prev.name}님 ${prev.no.length}일`)));
+    }
+    card.append(box);
+  }
   card.append(h('div',{class:'mt'}, calendar(meNow, mark)));
   card.append(h('div',{class:'legend'},
     h('span',null,h('i',{style:'background:var(--no-soft);border-color:var(--no)'}),'안 됨'),
@@ -1415,22 +1429,31 @@ function saveMark(name, data){
   saveQ = saveQ.then(()=>S.store.setMark(S.roomId, key, clean)).catch(e=>toast('저장 실패: '+(e.message||e)));
 }
 /* 다른 약속에서 그대로 가져올 수 있게, 내가 표시한 안 되는 날을 이 기기에 남긴다.
-   방 데이터가 아니라 내 기기에만 둔다 */
+   방 데이터가 아니라 내 기기에만 둔다. 방마다 따로 남겨야 '어느 약속에서 가져올지'
+   고를 수 있다 — 하나만 남기면 직전에 만진 엉뚱한 방이 딸려 온다 */
 function rememberMyMark(mark){
   const r = S.room;
   if (!r || !(mark.no||[]).length) return;
-  ls('pp_lastmark', JSON.stringify({room:S.roomId, title:r.title, y:r.year, m:r.month,
-                                    name:mark.name, no:mark.no, memo:mark.memo||''}));
+  const rest = myMarks().filter(v => v.room !== S.roomId);
+  rest.unshift({room:S.roomId, title:r.title, y:r.year, m:r.month,
+                name:mark.name, no:mark.no, memo:mark.memo||'', at:Date.now()});
+  ls('pp_marks', JSON.stringify(rest.slice(0,12)));
 }
-/* 가져올 게 있으면 돌려준다. 달이 다르면 같은 날짜라도 요일이 달라
-   그대로 옮기면 틀린 날이 되므로, 같은 연월일 때만 내놓는다 */
-function lastMark(){
+/* 이 기기에 남은 내 표시들, 최근 것부터 */
+function myMarks(){
   let v = null;
-  try{ v = JSON.parse(ls('pp_lastmark')||'null'); }catch(e){}
-  if (!v || !(v.no||[]).length) return null;
+  try{ v = JSON.parse(ls('pp_marks')||'null'); }catch(e){}
+  if (Array.isArray(v)) return v.filter(x => x && (x.no||[]).length);
+  /* 한 건만 남기던 때의 기기 */
+  try{ const old = JSON.parse(ls('pp_lastmark')||'null');
+       if (old && (old.no||[]).length) return [old]; }catch(e){}
+  return [];
+}
+/* 가져올 수 있는 약속들. 달이 다르면 같은 날짜라도 요일이 달라
+   그대로 옮기면 틀린 날이 되므로, 같은 연월일 때만 내놓는다 */
+function carryFrom(){
   const r = S.room;
-  if (v.room === S.roomId || v.y !== r.year || v.m !== r.month) return null;
-  return v;
+  return myMarks().filter(v => v.room !== S.roomId && v.y === r.year && v.m === r.month);
 }
 
 /* ---- 결과 ---- */
