@@ -843,6 +843,30 @@ function renderHome(){
       h('button',{class:'del','aria-label':x.title+' 삭제하기',
         onclick:async e=>{ e.target.disabled=true; const done=await deleteRoomFlow(x.id, x.title); e.target.disabled=false; if(done) view(); }},'삭제'));
   }
+  /* 홈 화면 앱은 사파리와 저장소가 따로이고 주소창도 없다.
+     관리자 링크를 붙여넣어 다른 데서 만든 약속을 가져온다 */
+  function importPart(){
+    if (!st.imp) return h('div',{class:'mt'},
+      h('button',{class:'link',onclick:()=>{ st.imp=true; view(); }},'다른 곳에서 만든 약속 불러오기'));
+    const inp = h('input',{type:'text',placeholder:'관리자 링크 붙여넣기','aria-label':'관리자 링크',autocomplete:'off'});
+    const err = h('div',{class:'err'});
+    return h('div',{class:'mt'},
+      h('div',{class:'sub mb'},'약속을 만든 곳(사파리 등)에서 관리 탭 → "관리자 링크 복사"를 누른 뒤 여기에 붙여넣으세요.'),
+      h('div',{class:'row'}, h('div',{class:'grow'}, inp),
+        h('button',{class:'pri',onclick:async e=>{
+          const btn = e.target, v = inp.value;
+          const r = (v.match(/[?&]r=([A-Za-z0-9_-]+)/)||[])[1], k = (v.match(/[?&]k=([A-Za-z0-9_-]+)/)||[])[1];
+          err.textContent = '';
+          if (!r){ err.textContent = '약속 링크가 아니에요.'; return; }
+          if (!k){ err.textContent = '단톡방용 공유 링크예요. 관리 탭의 "관리자 링크 복사"로 복사한 링크를 넣어 주세요.'; return; }
+          btn.disabled = true;
+          let ok = false;
+          try{ ok = await S.store.isAdmin(r) || await S.store.claimAdmin(r, k); }catch(x){ console.warn(x); }
+          if (!ok){ btn.disabled = false; err.textContent = '불러오지 못했어요. 링크가 맞는지, 인터넷이 되는지 확인해 주세요.'; return; }
+          ls('pp_admin_'+r, k);
+          location.href = BASE + '?r=' + r;
+        }},'불러오기')), err);
+  }
   function minePart(){
     const mine = myRooms();
     if (!mine.length) return h('div',{class:'card'}, h('h2',null,'내 약속'),
@@ -852,13 +876,13 @@ function renderHome(){
             ['2','만들어진 링크를 카톡방에 보내요'],
             ['3','각자 안 되는 날만 누르면 끝']]
           .map(([n,t])=>h('div',null, h('b',null,n), h('span',null,t)))),
-      miniPreview());
+      importPart(), miniPreview());
     // 지난 약속은 아래로 묶어 둔다
     const now = mine.filter(x=>!isPastYm(x.ym)), past = mine.filter(x=>isPastYm(x.ym));
     return h('div',{class:'card'}, h('h2',null,'내 약속'),
       ...now.map(mineRow),
       past.length ? h('div',{class:'grp'},'지난 약속') : null,
-      ...past.map(mineRow));
+      ...past.map(mineRow), importPart());
   }
   function demoBanner(){
     return S.store.demo ? h('div',{class:'banner'},'체험 모드예요. 지금은 이 브라우저에만 저장되어 다른 사람과 공유되지 않아요. 설치 안내서대로 Firebase 설정을 넣으면 실제로 공유됩니다.') : null;
@@ -1498,15 +1522,19 @@ async function pushOn(){
     throw new Error('알림이 허용되지 않았어요');
   const reg = await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
-  if (sub) await sub.unsubscribe();           // 키가 바뀌었을 수 있어 새로 받는다
-  sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:b64bytes(key)});
+  /* 구독은 기기에 하나뿐이고 여러 약속이 같이 쓴다. 새로 받으면 다른 약속에 적어 둔
+     주소가 죽으므로, 공개키가 바뀐 경우에만 새로 받는다 */
+  const want = b64bytes(key), have = sub && sub.options && sub.options.applicationServerKey;
+  if (have){
+    const cur = new Uint8Array(have);
+    if (cur.length !== want.length || cur.some((c,i)=>c!==want[i])){ await sub.unsubscribe(); sub = null; }
+  }
+  if (!sub) sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:want});
   const j = sub.toJSON();
   await S.store.updateRoom(S.roomId, {push:{endpoint:j.endpoint, p256dh:j.keys.p256dh, auth:j.keys.auth}});
 }
+/* 이 약속에서만 끈다. 구독 자체를 끊으면 다른 약속의 알림까지 꺼진다 */
 async function pushOff(){
-  try{ const reg = await navigator.serviceWorker.ready;
-       const sub = await reg.pushManager.getSubscription();
-       if (sub) await sub.unsubscribe(); }catch(e){}
   await S.store.updateRoom(S.roomId, {push:null});
 }
 /* 마지막 사람이 표시를 마치면 Worker에 알려 준다. Worker가 방을 직접 확인하고 보낸다 */
