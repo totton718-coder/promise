@@ -1271,11 +1271,13 @@ function renderRoom(){
   kids.push(h('div',{class:'hd mb'},
     h('button',{class:'link',onclick:()=>location.href=BASE},
       myRooms().length ? '← 내 약속' : '← 언제모여')));
+  /* 갓 만든 직후엔 아래 안내 카드에 같은 단추가 있으니 위는 숨긴다. 카드를 닫으면 다시 나온다 */
+  const justMade = !!q.get('new') && S.admin;
   kids.push(h('div',{class:'top'},
     h('div',null, h('h1',null, r.title, ' ', S.admin?h('span',{class:'badge'},'관리자'):null), h('div',{class:'sub'}, `${r.year}년 ${r.month}월 · ${isF()?'':'직원 '}${(r.people||[]).length}명`)),
-    h('button',{class:'pri',onclick:shareStaff},'카톡 공유')));
+    justMade ? null : h('button',{class:'pri',onclick:shareStaff},'카톡 공유')));
   if (S.store.demo) kids.push(h('div',{class:'banner'},'체험 모드 — 이 브라우저에만 저장돼요.'));
-  if (q.get('new') && S.admin){
+  if (justMade){
     kids.push(h('div',{class:'card'},
       h('h2',null,'약속을 만들었어요'),
       h('div',{class:'sub'}, isF()?'"카톡 공유"를 눌러 단톡방에 보내세요. 받은 사람은 링크를 열고 자기 이름을 고른 뒤 안 되는 날만 누르면 돼요.':'"카톡 공유"를 눌러 부서 단톡방에 보내세요. 직원들은 링크를 열고 자기 이름을 고른 뒤 안 되는 날만 누르면 돼요.'),
