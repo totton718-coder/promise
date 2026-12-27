@@ -1,9 +1,10 @@
 /* 언제모여 — 서비스워커
    하는 일: 앱 껍데기(화면 파일·아이콘)를 캐시에 두어 홈 화면 앱처럼 바로 뜨고,
             인터넷이 없어도 화면 자체는 열리게 한다.
-   하지 않는 일: 약속 데이터는 캐시하지 않는다(Firebase가 직접 주고받음). */
+   하지 않는 일: 약속 데이터는 캐시하지 않는다(Firebase가 직접 주고받음).
+   알림: 모두 응답하면 Worker가 보내는 푸시를 받아 띄운다. */
 
-const VERSION = 'promise-v2';
+const VERSION = 'promise-v3';
 const SHELL = [
   './',
   './index.html',
@@ -64,4 +65,30 @@ self.addEventListener('fetch', e => {
       return res;
     }))
   );
+});
+
+/* ---- 알림 ----
+   모두 응답하면 worker/notify.js가 보낸다. 내용은 그때그때 다르므로 본문에 실려 온다 */
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; }
+  catch (err) { d = { body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || '언제모여', {
+    body : d.body || '모두 응답했어요',
+    icon : './icon-192.png',
+    badge: './icon-192.png',
+    // 같은 방 알림은 쌓이지 않고 덮어쓴다
+    tag  : d.tag || 'promise',
+    data : { url: d.url || './' }
+  }));
+});
+
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || './';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    // 이미 열려 있는 창이 있으면 그 창을 쓴다
+    for (const c of list) if ('focus' in c) { c.navigate(url).catch(() => {}); return c.focus(); }
+    return self.clients.openWindow(url);
+  }));
 });

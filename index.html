@@ -232,6 +232,10 @@ if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
 window.APP_CONFIG = {
   // 카카오 개발자 콘솔의 JavaScript 키(웹에 드러나도 되는 키). 비워 두면 카드 대신 휴대폰 공유창으로 링크를 보냅니다.
   kakaoKey: "243f8cc5a2b1e1042695054fac3c2d0e",
+  // 알림용 공개키(웹에 드러나도 되는 값). 짝이 되는 비밀키는 worker/notify.js를 올린 곳에만 둡니다.
+  vapidPublic: "BFYBomZRwKRnnRhqNyBOXYDnXBn82NclZZp3mbj6e8c04L0UaJOS5tgUspfVdMeWVGcyMpwnCKyINg8NmtKdfDc",
+  // 알림을 보내 주는 주소(worker/notify.js). 비어 있으면 알림 기능이 화면에 안 나옵니다.
+  notifyUrl: "",
   firebase: {
     apiKey: "AIzaSyARBBZpsebX5eLUZSOKS3dF3t6SV7U3Jpo",
     authDomain: "dept-promise.firebaseapp.com",
@@ -602,11 +606,17 @@ function nudgeCard(r, waiting, url){
     buttons:[{title:'안 되는 날 고르기', link}]
   };
 }
-/* 집계 결과. 1등 날짜를 설명에 넣고, 자세한 건 눌러서 본다 */
+/* 집계 결과. 공동 1등을 모두 설명에 넣고, 자세한 건 눌러서 본다 */
 function resultCard(r, ranked, url){
-  const top = ranked[0], wd = d => WD[new Date(r.year, r.month-1, d).getDay()];
-  const desc = top ? `${r.month}월 ${top.d}일(${wd(top.d)}) · ${top.avail}/${top.total}명 가능`
-                   : '아직 결과가 없어요';
+  const wd = d => WD[new Date(r.year, r.month-1, d).getDay()];
+  const top = bestDays(ranked), show = top.slice(0, 5);
+  let desc = '아직 결과가 없어요';
+  if (top.length){
+    const days = show.map(x => `${r.month}/${x.d}(${wd(x.d)})`).join(', ');
+    const more = top.length > show.length ? ` 외 ${top.length - show.length}일` : '';
+    const n = top[0];
+    desc = `${days}${more} · ${n.avail === n.total ? `${n.total}명 모두 가능` : `${n.avail}/${n.total}명 가능`}`;
+  }
   const link = {webUrl:url, mobileWebUrl:url};
   return {
     objectType:'feed',
@@ -1260,7 +1270,7 @@ function staffUrl(){ return BASE + '?r=' + S.roomId; }
 function adminUrl(){ return BASE + '?r=' + S.roomId + '&k=' + (ls('pp_admin_'+S.roomId)||''); }
 /* 머리글 단추. 결과 탭이면 결과를, 그 밖에선 초대 링크를 보낸다 */
 function shareTop(){
-  const ranked = S.tab==='result' ? rankedDays() : [];
+  const ranked = S.tab==='result' ? rankedDays(31) : [];
   if (ranked.length) shareResult(ranked); else shareStaff();
 }
 function shareStaff(){
@@ -1436,7 +1446,7 @@ function saveMark(name, data){
   const clean = {name, no:data.no||[], ok:data.ok||[], memo:String(data.memo||'').slice(0,80)};
   S.marks[key] = clean; renderRoom();
   rememberMyMark(clean);
-  saveQ = saveQ.then(()=>S.store.setMark(S.roomId, key, clean)).catch(e=>toast('저장 실패: '+(e.message||e)));
+  saveQ = saveQ.then(()=>S.store.setMark(S.roomId, key, clean)).then(maybeNotify).catch(e=>toast('저장 실패: '+(e.message||e)));
 }
 /* 다른 약속에서 그대로 가져올 수 있게, 내가 표시한 안 되는 날을 이 기기에 남긴다.
    방 데이터가 아니라 내 기기에만 둔다. 방마다 따로 남겨야 '어느 약속에서 가져올지'
@@ -1466,12 +1476,64 @@ function carryFrom(){
   return myMarks().filter(v => v.room !== S.roomId && v.y === r.year && v.m === r.month);
 }
 
+/* ---- 알림 ----
+   보내는 건 Worker가 한다(비밀키가 필요해서). 사이트는 '받겠다'고 등록하고,
+   마지막 사람이 표시를 마치면 Worker에 알려 주기만 한다 */
+function pushReady(){
+  const c = window.APP_CONFIG || {};
+  return !!(c.vapidPublic && c.notifyUrl) &&
+    'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
+}
+/* 아이폰은 홈 화면에 추가한 앱에서만 알림이 온다. isIOS·isStandalone은 설치 안내와 같은 걸 쓴다 */
+function b64bytes(s){
+  const pad = '='.repeat((4 - s.length % 4) % 4);
+  const raw = atob((s + pad).replace(/-/g,'+').replace(/_/g,'/'));
+  const o = new Uint8Array(raw.length);
+  for (let i=0;i<raw.length;i++) o[i] = raw.charCodeAt(i);
+  return o;
+}
+async function pushOn(){
+  const key = (window.APP_CONFIG||{}).vapidPublic;
+  if (await Notification.requestPermission() !== 'granted')
+    throw new Error('알림이 허용되지 않았어요');
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (sub) await sub.unsubscribe();           // 키가 바뀌었을 수 있어 새로 받는다
+  sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:b64bytes(key)});
+  const j = sub.toJSON();
+  await S.store.updateRoom(S.roomId, {push:{endpoint:j.endpoint, p256dh:j.keys.p256dh, auth:j.keys.auth}});
+}
+async function pushOff(){
+  try{ const reg = await navigator.serviceWorker.ready;
+       const sub = await reg.pushManager.getSubscription();
+       if (sub) await sub.unsubscribe(); }catch(e){}
+  await S.store.updateRoom(S.roomId, {push:null});
+}
+/* 마지막 사람이 표시를 마치면 Worker에 알려 준다. Worker가 방을 직접 확인하고 보낸다 */
+function maybeNotify(){
+  const r = S.room, url = (window.APP_CONFIG||{}).notifyUrl;
+  if (!url || !r || !r.push || !r.push.endpoint) return;
+  const names = (r.people||[]).map(p=>p.name);
+  if (!names.length || names.some(n => !S.marks[Core.keyOf(n)])) return;
+  if (ls('pp_told_'+S.roomId)) return;        // 이 기기에서 두 번 부르지 않는다
+  ls('pp_told_'+S.roomId, '1');
+  fetch(url, {method:'POST', headers:{'Content-Type':'application/json'},
+              body: JSON.stringify({room:S.roomId})})
+    .catch(()=>ls('pp_told_'+S.roomId, null));
+}
+
 /* ---- 결과 ---- */
 /* 상위 3일. 결과 탭과 머리글 '결과 공유'가 같은 걸 본다 */
-function rankedDays(){
+function rankedDays(n){
   const r = S.room;
   return [...Core.summarize(r, S.marks, todayFrom(r))]
-    .sort((a,b)=> b.avail-a.avail || (b.good-a.good) || a.d-b.d).slice(0,3);
+    .sort((a,b)=> b.avail-a.avail || (b.good-a.good) || a.d-b.d).slice(0, n || 3);
+}
+/* 공동 1등을 모두. 셋이 똑같이 '모두 가능'이면 셋 다 알려야 한다 */
+function bestDays(ranked){
+  if (!ranked.length) return [];
+  const best = ranked[0].avail;
+  return ranked.filter(x => x.avail === best);
 }
 function resultView(){
   const r=S.room, people=r.people||[];
@@ -1481,7 +1543,7 @@ function resultView(){
   const responded = people.filter(p=>S.marks[Core.keyOf(p.name)]);
   const waiting = people.filter(p=>!S.marks[Core.keyOf(p.name)]);
   const wdOf = d => WD[new Date(r.year, r.month-1, d).getDay()];
-  const ranked = rankedDays();
+  const ranked = rankedDays(3);
   const c1 = h('div',{class:'card'}, h('h2',null,'가장 많이 되는 날'));
   if (!ranked.length) c1.append(h('div',{class:'sub'},'남은 날짜가 없어요.'));
   c1.append(h('div',{class:'rec'}, ...ranked.map(x=>h('div',{class:'r'+(x.good?' star':'')},
@@ -1513,13 +1575,13 @@ function resultView(){
   if (!Core.hasHoliData(r.year)) c3.append(h('div',{class:'sub mt'},
     `${r.year}년 설·추석·대체공휴일 자료는 아직 없어서 토·일과 양력 공휴일만 빨간 날로 표시해요.`));
   out.push(c3);
-  if (ranked.length) out.push(h('button',{class:'pri big',onclick:()=>shareResult(ranked)},'결과 카톡으로 공유'));
+  if (ranked.length) out.push(h('button',{class:'pri big',onclick:()=>shareResult(rankedDays(31))},'결과 카톡으로 공유'));
   return out;
 }
 function shareResult(ranked){
   const r=S.room, wd=d=>WD[new Date(r.year,r.month-1,d).getDay()];
   if (sendKakao(resultCard(r, ranked, staffUrl()))) return;
-  const lines = ranked.map((x,i)=>`${i+1}. ${r.month}/${x.d}(${wd(x.d)}) ${x.avail}/${x.total}명 가능${x.good?' ⭐':''}${x.no.length?' — 안 됨: '+x.no.map(n=>n.name).join(', '):''}`);
+  const lines = bestDays(ranked).slice(0,5).map((x,i)=>`${i+1}. ${r.month}/${x.d}(${wd(x.d)}) ${x.avail}/${x.total}명 가능${x.good?' ⭐':''}${x.no.length?' — 안 됨: '+x.no.map(n=>n.name).join(', '):''}`);
   shareLink(r.title, `[${r.title}] 지금까지 결과\n${lines.join('\n')}\n자세히 보기 👇`, staffUrl());
 }
 
@@ -1550,6 +1612,31 @@ function adminView(){
     S.store.updateRoom(S.roomId,{people:(r.people||[]).filter(x=>x.name!==p.name)});
   }}, p.name, ' ✕'))));
   out.push(c);
+  if (pushReady()){
+    const on = !!(r.push && r.push.endpoint);
+    const box = h('div',{class:'card'}, h('h2',null,'알림'));
+    if (isIOS() && !isStandalone())
+      box.append(h('div',{class:'sub'},'아이폰은 홈 화면에 추가한 뒤에야 알림을 켤 수 있어요. 공유 버튼 → "홈 화면에 추가"를 먼저 해 주세요.'));
+    else if (Notification.permission === 'denied')
+      box.append(h('div',{class:'sub'},'알림이 차단돼 있어요. 휴대폰 설정에서 이 앱의 알림을 허용해 주세요.'));
+    else {
+      box.append(h('div',{class:'sub'}, on
+        ? '모두 응답하면 알림이 와요. 알림을 켠 기기 1대로만 가요.'
+        : '모두 안 되는 날을 표시하면 휴대폰으로 알려 드려요.'));
+      box.append(h('div',{class:'row mt'},
+        h('button',{class:on?'':'pri',onclick:async e=>{
+          e.target.disabled = true;
+          try{ await pushOn(); toast(on?'이 기기로 바꿨어요':'알림을 켰어요'); }
+          catch(err){ toast(err.message||String(err)); e.target.disabled=false; }
+        }}, on ? '이 기기로 받기' : '알림 받기'),
+        on ? h('button',{class:'ghost',onclick:async e=>{
+          e.target.disabled = true;
+          try{ await pushOff(); toast('알림을 껐어요'); }
+          catch(err){ toast(err.message||String(err)); e.target.disabled=false; }
+        }},'끄기') : null));
+    }
+    out.push(box);
+  }
   out.push(h('div',{class:'card'}, h('h2',null,'링크'),
     h('div',{class:'row'},
       h('button',{class:'pri',onclick:shareStaff}, isF()?'공유 링크 보내기':'직원용 링크 공유'),
