@@ -652,6 +652,7 @@ async function firebaseStore(cfg){
     async isAdmin(id){ try{ return (await fs.getDoc(fs.doc(db,'rooms',id,'admins',uid))).exists(); }catch(e){ return false; } },
     async claimAdmin(id, token){ try{ await fs.setDoc(fs.doc(db,'rooms',id,'admins',uid), {token}); return true; }catch(e){ return false; } },
     watchRoom(id, cb, err){ return fs.onSnapshot(fs.doc(db,'rooms',id), s=>cb(s.exists()?s.data():null), err); },
+    async getRoom(id){ const s = await fs.getDoc(fs.doc(db,'rooms',id)); return s.exists() ? s.data() : null; },
     updateRoom(id, patch){ return fs.updateDoc(fs.doc(db,'rooms',id), patch); },
     watchMarks(id, cb, err){ return fs.onSnapshot(fs.collection(db,'rooms',id,'marks'), qs=>{ const o={}; qs.forEach(d=>o[d.id]=d.data()); cb(o); }, err); },
     setMark(id, key, data){ return fs.setDoc(fs.doc(db,'rooms',id,'marks',key), {...data, updatedAt: fs.serverTimestamp()}); },
@@ -678,6 +679,7 @@ function localStore(){
     async isAdmin(id){ const r=read('pp_r_'+id); return !!(r && r._admins.includes(uid)); },
     async claimAdmin(id, token){ const r=read('pp_r_'+id); if(!r||r._token!==token) return false; if(!r._admins.includes(uid)) r._admins.push(uid); ls('pp_r_'+id, JSON.stringify(r)); return true; },
     watchRoom(id, cb){ const f=()=>{ const r=read('pp_r_'+id); if(r){ delete r._token; delete r._admins; } cb(r); }; subs.add(f); f(); return ()=>subs.delete(f); },
+    async getRoom(id){ return read('pp_r_'+id); },
     async updateRoom(id, patch){ const r=read('pp_r_'+id); Object.assign(r, patch); ls('pp_r_'+id, JSON.stringify(r)); emit(); },
     watchMarks(id, cb){ const f=()=>cb(read('pp_m_'+id)||{}); subs.add(f); f(); return ()=>subs.delete(f); },
     async setMark(id, key, data){ const m=read('pp_m_'+id)||{}; m[key]={...data, updatedAt:Date.now()}; ls('pp_m_'+id, JSON.stringify(m)); emit(); },
@@ -723,6 +725,7 @@ const S = { store:null, roomId:null, room:null, marks:{}, admin:false, tab:'mark
     readyKakao();
     if (S.admin) rememberRoom(r, room);
     renderRoom();
+    autoPush();
   }, e=>{ console.error(e); toast('불러오기 오류: '+(e.message||e)); });
   S.store.watchMarks(r, m=>{ S.marks=m||{}; if (S.room) renderRoom(); }, e=>console.error(e));
 })();
@@ -1516,22 +1519,55 @@ function b64bytes(s){
   for (let i=0;i<raw.length;i++) o[i] = raw.charCodeAt(i);
   return o;
 }
-async function pushOn(){
-  const key = (window.APP_CONFIG||{}).vapidPublic;
-  if (await Notification.requestPermission() !== 'granted')
-    throw new Error('알림이 허용되지 않았어요');
+/* 이 기기의 구독. 이미 있으면 그대로 쓴다 */
+async function deviceSub(){
   const reg = await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
   /* 구독은 기기에 하나뿐이고 여러 약속이 같이 쓴다. 새로 받으면 다른 약속에 적어 둔
      주소가 죽으므로, 공개키가 바뀐 경우에만 새로 받는다 */
-  const want = b64bytes(key), have = sub && sub.options && sub.options.applicationServerKey;
+  const want = b64bytes((window.APP_CONFIG||{}).vapidPublic), have = sub && sub.options && sub.options.applicationServerKey;
   if (have){
     const cur = new Uint8Array(have);
     if (cur.length !== want.length || cur.some((c,i)=>c!==want[i])){ await sub.unsubscribe(); sub = null; }
   }
   if (!sub) sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:want});
   const j = sub.toJSON();
-  await S.store.updateRoom(S.roomId, {push:{endpoint:j.endpoint, p256dh:j.keys.p256dh, auth:j.keys.auth}});
+  return {endpoint:j.endpoint, p256dh:j.keys.p256dh, auth:j.keys.auth};
+}
+async function pushOn(){
+  if (await Notification.requestPermission() !== 'granted')
+    throw new Error('알림이 허용되지 않았어요');
+  const push = await deviceSub();
+  await S.store.updateRoom(S.roomId, {push});
+  ls('pp_pushauto', '1');
+  spreadPush(push);
+}
+/* 한 번 켠 기기에서는 다른 약속도 알아서 켠다.
+   push가 아예 없는 방만 건드린다. null은 직접 끈 것이고, 값이 있으면 이미 받는 기기가 있다 */
+async function spreadPush(push){
+  for (const x of myRooms()){
+    if (x.id === S.roomId || isPastYm(x.ym)) continue;
+    try{
+      const r = await S.store.getRoom(x.id);
+      if (r && r.push === undefined) await S.store.updateRoom(x.id, {push});
+    }catch(e){ console.warn('알림 켜기:', e); }
+  }
+}
+let autoTried = false;
+async function autoPush(){
+  const r = S.room;
+  if (autoTried || !S.admin || !pushReady() || Notification.permission !== 'granted') return;
+  autoTried = true;
+  try{
+    if (ls('pp_pushauto')){
+      if (r.push === undefined && !isPastYm(`${r.year}.${r.month}`))
+        await S.store.updateRoom(S.roomId, {push: await deviceSub()});
+    } else if (r.push && r.push.endpoint){
+      /* 자동으로 켜기 전 버전에서 이미 켜 둔 기기 */
+      const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+      if (sub && sub.endpoint === r.push.endpoint){ ls('pp_pushauto', '1'); spreadPush(r.push); }
+    }
+  }catch(e){ console.warn('알림 자동 켜기:', e); }
 }
 /* 이 약속에서만 끈다. 구독 자체를 끊으면 다른 약속의 알림까지 꺼진다 */
 async function pushOff(){
@@ -1649,8 +1685,8 @@ function adminView(){
       box.append(h('div',{class:'sub'},'알림이 차단돼 있어요. 휴대폰 설정에서 이 앱의 알림을 허용해 주세요.'));
     else {
       box.append(h('div',{class:'sub'}, on
-        ? '모두 응답하면 알림이 와요. 알림을 켠 기기 1대로만 가요.'
-        : '모두 안 되는 날을 표시하면 휴대폰으로 알려 드려요.'));
+        ? '모두 응답하면 알림이 와요. 알림을 켠 기기 1대로만 가요. 끄기는 이 약속만 꺼요.'
+        : '모두 안 되는 날을 표시하면 휴대폰으로 알려 드려요. 한 번 켜면 이 기기의 다른 약속도 자동으로 켜져요.'));
       box.append(h('div',{class:'row mt'},
         h('button',{class:on?'':'pri',onclick:async e=>{
           e.target.disabled = true;
@@ -1659,7 +1695,7 @@ function adminView(){
         }}, on ? '이 기기로 받기' : '알림 받기'),
         on ? h('button',{class:'ghost',onclick:async e=>{
           e.target.disabled = true;
-          try{ await pushOff(); toast('알림을 껐어요'); }
+          try{ await pushOff(); toast('이 약속의 알림을 껐어요'); }
           catch(err){ toast(err.message||String(err)); e.target.disabled=false; }
         }},'끄기') : null));
     }
